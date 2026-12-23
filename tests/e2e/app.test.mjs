@@ -1,0 +1,348 @@
+// Uji peramban (Chrome sungguhan lewat playwright-core) terhadap backend dan situs yang
+// dinyalakan oleh run.mjs. Tiap tes memeriksa juga bahwa tidak ada pelanggaran CSP atau
+// galat skrip di konsol. Tes berjalan berurutan.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import AxeBuilder from "@axe-core/playwright";
+import { chromium } from "playwright-core";
+
+const API = process.env.E2E_API, WEB = process.env.E2E_WEB, TMP = process.env.E2E_TMP;
+const ADMIN = { email: process.env.E2E_ADMIN_EMAIL, password: process.env.E2E_ADMIN_PASSWORD };
+const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const here = dirname(fileURLToPath(import.meta.url));
+const PASSWORD = "kata-sandi-e2e-123";
+// Awalan jalur situs ("" di akar domain, "/Mango-frontend" di situs proyek), dari URL dasar uji.
+const BASE = new URL(WEB).pathname.replace(/\/+$/, "");
+const uid = () => randomBytes(3).toString("hex");
+
+let browser;
+const issues = [];
+
+before(async () => {
+  mkdirSync(resolve(TMP, "shots"), { recursive: true });
+  browser = await chromium.launch({ executablePath: CHROME, headless: true });
+});
+after(async () => { await browser?.close(); });
+
+// ── Pembantu ──
+async function api(path, { method = "GET", body, token } = {}) {
+  const res = await fetch(API + path, {
+    method,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+
+// Satu akun hanya boleh aktif di dua perangkat, dan login berikutnya mengeluarkan sesi yang paling lama tidak dipakai. Karena
+// itu login lewat API dipakai ulang selama sesinya masih hidup; bila tidak, uji yang berkali-kali
+// "masuk" akan mengeluarkan halaman peramban yang sedang diujinya sendiri.
+const sesiAPI = new Map();
+async function loginBaru(email, password) {
+  const r = await api("/login", { method: "POST", body: { email, password } });
+  assert.equal(r.status, 200, "login API " + email);
+  sesiAPI.set(email, r.data);
+  return r.data;
+}
+async function login(email, password) {
+  const ada = sesiAPI.get(email);
+  if (ada && (await api("/me", { token: ada.token })).status === 200) return ada;
+  return loginBaru(email, password);
+}
+
+async function newPage({ viewport = { width: 1280, height: 900 }, colorScheme = "light", session } = {}) {
+  const context = await browser.newContext({ viewport, colorScheme, acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] });
+  if (session) {
+    await context.addInitScript(([t, u]) => {
+      localStorage.setItem("mango_token", t);
+      localStorage.setItem("mango_user", JSON.stringify(u));
+    }, [session.token, session.user]);
+  }
+  const page = await context.newPage();
+  page.on("console", (m) => {
+    const t = m.text();
+    if (/content security policy|violates the following/i.test(t)) issues.push("[CSP] " + t.slice(0, 220));
+  });
+  page.on("pageerror", (e) => issues.push("[galat skrip] " + e.message));
+  return { context, page };
+}
+
+async function authed(user, opts = {}) {
+  const s = await login(user.email, user.password);
+  return newPage({ ...opts, session: { token: s.token, user: s.user } });
+}
+
+async function until(fn, label, ms = 10000) {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try { last = await fn(); if (last) return last; } catch { /* ulangi */ }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  assert.fail(`batas waktu menunggu: ${label}`);
+}
+
+const shot = (page, name) => page.screenshot({ path: resolve(TMP, "shots", name + ".png"), fullPage: false });
+function noIssues() { assert.deepEqual(issues.splice(0), [], "tidak boleh ada pelanggaran CSP atau galat skrip"); }
+
+async function adminToken() { return (await login(ADMIN.email, ADMIN.password)).token; }
+
+async function registerViaUI(page, { email, code = "" }) {
+  await page.goto(WEB + "/register/");
+  await page.locator("#name").waitFor();
+  await page.fill("#name", "Pengurus E2E");
+  await page.fill("#email", email);
+  await page.fill("#password", PASSWORD);
+  await page.fill("#affiliation", "Universitas Uji");
+  if (code) await page.fill("#invite_code", code);
+  await page.click("#submit");
+}
+
+async function noLeakyText(page, label) {
+  const text = await page.evaluate(() => document.body.innerText);
+  assert.doesNotMatch(text, /(^|[^\p{L}\p{N}_])(null|undefined|NaN)([^\p{L}\p{N}_]|$)|\[object /u, `teks bocor di ${label}`);
+}
+
+async function noPageOverflow(page, label) {
+  const w = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  assert.ok(w[0] <= w[1], `${label}: lebar dokumen ${w[0]} melebihi viewport ${w[1]}`);
+}
+
+async function adminReady(page) {
+  await page.locator("#admin-nav header").waitFor();
+  try {
+    await until(async () => (await page.locator("#state").textContent()).trim() === "", "halaman admin selesai memuat");
+  } catch (e) {
+    const shown = (await page.locator("#state").textContent().catch(() => "(tak terbaca)")).trim();
+    throw new Error(`${e.message}; url=${page.url()}; #state="${shown}"; masalah konsol=${JSON.stringify(issues.slice(-3))}`);
+  }
+}
+
+const cspOf = (page) => page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+
+async function buatPoksi(nama) {
+  const r = await api("/admin/poksi", { method: "POST", token: await adminToken(), body: { nama } });
+  assert.equal(r.status, 201, "buat Pusat Riset");
+  return r.data.poksi;
+}
+async function buatKode(poksiId) {
+  const r = await api("/admin/invite-codes", { method: "POST", token: await adminToken(), body: { poksi_id: poksiId } });
+  assert.equal(r.status, 201, "buat kode undangan");
+  return r.data.kode.code;
+}
+
+// Isian lengkap untuk CRL 2: TRL 1 sampai 4 dan IRL 1 sampai 3 penuh, dokumen Gate 1 dan 2 ada, semua berbukti.
+async function isianCRL2() {
+  const ins = (await api("/instrumen")).data.instrumen;
+  const profil = Object.fromEntries(ins.profil.map((p) => [p.kode, "isi " + p.label]));
+  const capaian = {}, bukti = {}, dokumen = {};
+  for (const t of ins.trl.filter((x) => x.tingkat <= 4)) {
+    for (const b of t.umum) capaian[b.kode] = 100;
+    bukti["trl." + t.tingkat] = `https://contoh.id/trl-${t.tingkat}`;
+  }
+  for (const r of ins.irl.filter((x) => x.tingkat <= 3)) {
+    for (const b of r.umum) capaian[b.kode] = 100;
+    bukti["irl." + r.tingkat] = `https://contoh.id/irl-${r.tingkat}`;
+  }
+  for (const k of ["dok.g1.konsep", "dok.g2.mbd", "dok.g2.paten"]) { dokumen[k] = "Ada"; bukti[k] = "https://contoh.id/" + k; }
+  return { profil, jawaban: { H1: "Riset dasar sudah berjalan" }, capaian, dokumen, bukti };
+}
+
+const pengurus = { email: `pengurus-${uid()}@example.test`, password: PASSWORD };
+const nunggu = { email: `nunggu-${uid()}@example.test`, password: PASSWORD };
+let poksiA;
+
+// ── Tes ──
+
+test("daftar dengan kode undangan langsung membuka formulir Pusat Riset", async () => {
+  poksiA = await buatPoksi("Pusat Riset Agrotek " + uid());
+  const code = await buatKode(poksiA.id);
+  const { context, page } = await newPage();
+  await registerViaUI(page, { email: pengurus.email, code });
+  await page.waitForURL(`**${BASE}/formulir/`);
+  await page.locator("#zona-H").waitFor();
+  assert.match(await page.locator("#subjudul").textContent(), new RegExp(poksiA.nama));
+  assert.equal(await page.locator("#zona-H [data-capaian]").count() > 10, true, "indikator zona hulu tampil");
+  assert.match(await page.locator("#zona-H").textContent(), /Padanan layanan dan sosial humaniora/);
+  assert.equal(await page.locator('[data-capaian="trl.1.u1"] option').count(), 7, "enam pilihan dan satu pilihan kosong");
+  assert.match(await page.locator('[data-capaian="trl.1.u1"] option[value="80"]').textContent(), /^e\. .+\(80%\)$/);
+  assert.equal(await page.locator("#zona-H [data-capaian^='irl.1.']").count() > 4, true, "indikator IRL 1 tampil");
+  assert.equal(await page.locator('[data-bukti="irl.1"]').count(), 1, "bukti IRL per tingkat");
+  assert.match(await page.locator("#bag-aturan").textContent(), /Penetapan TRL, IRL, gate, dan CRL/);
+  await page.locator('[data-capaian="trl.1.u1"]').scrollIntoViewIfNeeded();
+  await shot(page, "formulir-trl");
+  await page.locator('[data-capaian="irl.1.u1"]').scrollIntoViewIfNeeded();
+  await shot(page, "formulir-irl");
+  await noLeakyText(page, "formulir");
+  noIssues();
+  await context.close();
+});
+
+test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap menghasilkan CRL di rapor", async () => {
+  const { context, page } = await authed(pengurus);
+  await page.goto(WEB + "/formulir/");
+  await page.locator("#zona-H").waitFor();
+  await page.locator('[data-profil="nama_poksi"]').fill("Pusat Riset Uji");
+  await page.locator('[data-capaian="trl.1.u1"]').selectOption("100");
+  await page.locator('[data-jawaban="H1"]').fill("Riset dasar sedang berjalan");
+  assert.match(await page.locator("#simpan-status").textContent(), /belum disimpan/);
+  await page.click("#btn-simpan");
+  await until(async () => /Terakhir disimpan/.test(await page.locator("#simpan-status").textContent()), "draf tersimpan");
+  await page.reload();
+  await page.locator("#zona-H").waitFor();
+  assert.equal(await page.locator('[data-capaian="trl.1.u1"]').inputValue(), "100", "capaian tersimpan");
+  assert.equal(await page.locator('[data-profil="nama_poksi"]').inputValue(), "Pusat Riset Uji", "profil tersimpan");
+
+  await page.click("#btn-kirim");
+  await page.locator("#masalah:not(.hidden)").waitFor();
+  assert.match(await page.locator("#masalah").textContent(), /Bukti untuk trl\.1 belum diisi/);
+
+  const s = await login(pengurus.email, pengurus.password);
+  assert.equal((await api("/asesmen/saya", { method: "PUT", token: s.token, body: await isianCRL2() })).status, 200);
+  await page.reload();
+  await page.locator("#zona-H").waitFor();
+  await page.click("#btn-kirim");
+  await page.waitForURL(`**${BASE}/rapor/`);
+  await page.locator("#hasil").getByText("CRL 2").first().waitFor();
+  const rapor = await page.locator("#hasil").textContent();
+  assert.match(rapor, /Menuju Gate 3 Validasi Lapangan/);
+  assert.match(rapor, /Data Pengujian UMKM/);
+  assert.match(await page.locator("#masukan").textContent(), /belum memberikan masukan/);
+  await noLeakyText(page, "rapor");
+  await shot(page, "rapor-crl");
+  noIssues();
+  await context.close();
+});
+
+test("ACC: rekap CRL, detail, dan masukan yang tampil di rapor Pusat Riset", async () => {
+  const { context, page } = await authed(ADMIN);
+  await page.goto(WEB + "/admin/crl/");
+  await adminReady(page);
+  const baris = page.locator("tr", { hasText: poksiA.nama });
+  await baris.waitFor();
+  assert.match(await baris.textContent(), /CRL 2/);
+  await baris.getByRole("link", { name: poksiA.nama }).click();
+  await page.waitForURL(`**${BASE}/admin/crl-detail/**`);
+  await adminReady(page);
+  await page.locator("#m-kekuatan").fill("Dasar riset hulu kokoh");
+  await page.locator("#m-kematangan").selectOption("Berkembang");
+  await page.getByRole("button", { name: "Simpan masukan" }).click();
+  await until(async () => /Terakhir disimpan oleh/.test(await page.locator("#content").textContent()), "masukan tersimpan");
+  await shot(page, "admin-crl-detail");
+  await page.locator("summary", { hasText: "Zona hulu" }).click();
+  await page.getByText("IRL 1. Gagasan dan peluang inovasi teridentifikasi", { exact: false }).first().scrollIntoViewIfNeeded();
+  await shot(page, "admin-isian-irl");
+  noIssues();
+  await context.close();
+
+  const p = await authed(pengurus);
+  await p.page.goto(WEB + "/rapor/");
+  await p.page.locator("#masukan").getByText("Dasar riset hulu kokoh").waitFor();
+  assert.match(await p.page.locator("#masukan").textContent(), /Berkembang/);
+  noIssues();
+  await p.context.close();
+});
+
+test("daftar tanpa kode menunggu ACC; ACC menautkan lewat dialog lalu formulir terbuka", async () => {
+  const { context, page } = await newPage();
+  await registerViaUI(page, { email: nunggu.email });
+  await page.waitForURL(`**${BASE}/pending-approval/`);
+  await until(async () => /menunggu ACC/i.test(await page.locator("#message").textContent()), "pesan menunggu ACC");
+  await context.close();
+
+  const a = await authed(ADMIN);
+  await a.page.goto(WEB + "/admin/enrollments/?status=pending");
+  await adminReady(a.page);
+  await a.page.getByRole("button", { name: "Tautkan Pengurus E2E" }).first().click();
+  await a.page.locator("dialog[open]").waitFor();
+  await a.page.locator("#pilih-poksi").selectOption(poksiA.id);
+  await a.page.locator("dialog[open]").getByRole("button", { name: "Tautkan" }).click();
+  await a.page.locator("dialog[open]").waitFor({ state: "detached" });
+  noIssues();
+  await a.context.close();
+
+  const u = await authed(nunggu);
+  await u.page.goto(WEB + "/formulir/");
+  await u.page.locator("#zona-H").waitFor();
+  assert.match(await u.page.locator("#subjudul").textContent(), new RegExp(poksiA.nama));
+  noIssues();
+  await u.context.close();
+});
+
+test("CSP ketat dan tanpa pihak ketiga di semua halaman", async () => {
+  for (const [label, make, path] of [
+    ["landing", () => newPage(), "/"], ["masuk", () => newPage(), "/login/"], ["daftar", () => newPage(), "/register/"],
+    ["lupa kata sandi", () => newPage(), "/forgot-password/"], ["formulir", () => authed(pengurus), "/formulir/"],
+    ["rapor", () => authed(pengurus), "/rapor/"], ["rekap CRL", () => authed(ADMIN), "/admin/crl/"],
+  ]) {
+    const { context, page } = await make();
+    let luar = false;
+    context.on("request", (r) => { if (!r.url().startsWith(WEB) && !r.url().startsWith(API) && !r.url().startsWith("data:")) luar = true; });
+    await page.goto(WEB + path);
+    await page.waitForLoadState("networkidle");
+    assert.doesNotMatch(await cspOf(page), /frame-src|unsafe-inline|unsafe-eval/, `CSP ketat di halaman ${label}`);
+    assert.equal(luar, false, `tidak ada permintaan ke pihak ketiga di halaman ${label}`);
+    await context.close();
+  }
+  noIssues();
+});
+
+test("ponsel: formulir dan panel ACC tidak bergulir ke samping", async () => {
+  const u = await authed(pengurus, { viewport: { width: 375, height: 800 } });
+  for (const path of ["/formulir/", "/rapor/"]) {
+    await u.page.goto(WEB + path);
+    await u.page.waitForLoadState("networkidle");
+    await noPageOverflow(u.page, path);
+  }
+  await shot(u.page, "rapor-ponsel");
+  await u.context.close();
+  const a = await authed(ADMIN, { viewport: { width: 375, height: 800 } });
+  for (const path of ["/admin/crl/", "/admin/poksi/", "/admin/dashboard/", "/admin/enrollments/?status=all", "/admin/invite-codes/"]) {
+    await a.page.goto(WEB + path);
+    await adminReady(a.page);
+    await noPageOverflow(a.page, path);
+    await noLeakyText(a.page, path);
+  }
+  noIssues();
+  await a.context.close();
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`aksesibilitas (axe) tanpa pelanggaran: tema ${scheme}`, async () => {
+    const problems = [];
+    const periksa = async (page, label) => {
+      const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      for (const v of res.violations) problems.push(`${label} [${v.impact}] ${v.id}: ${v.help} -> ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
+    };
+    for (const [path, who] of [["/", null], ["/login/", null], ["/register/", null], ["/formulir/", pengurus], ["/rapor/", pengurus], ["/profile/", pengurus]]) {
+      const { context, page } = who ? await authed(who, { colorScheme: scheme }) : await newPage({ colorScheme: scheme });
+      await page.goto(WEB + path);
+      await page.waitForLoadState("networkidle");
+      if (path === "/formulir/") await page.locator("#zona-H").waitFor();
+      await periksa(page, path);
+      await context.close();
+    }
+    const detail = (await api("/admin/crl", { token: await adminToken() })).data.rekap.find((r) => r.poksi.id === poksiA.id).asesmen_id;
+    for (const path of ["/admin/crl/", `/admin/crl-detail/?id=${detail}`, "/admin/poksi/", "/admin/dashboard/", "/admin/enrollments/?status=all", "/admin/invite-codes/"]) {
+      const { context, page } = await authed(ADMIN, { colorScheme: scheme });
+      await page.goto(WEB + path);
+      await adminReady(page);
+      await periksa(page, path);
+      if (path === "/admin/invite-codes/") {
+        await page.getByRole("button", { name: "Buat kode" }).click();
+        await page.locator("dialog[open]").waitFor();
+        await until(() => page.evaluate(() => getComputedStyle(document.querySelector("dialog[open]")).opacity === "1"), "dialog selesai bertransisi");
+        await periksa(page, path + " (dialog terbuka)");
+        await page.keyboard.press("Escape");
+      }
+      await context.close();
+    }
+    assert.deepEqual(problems, [], "pelanggaran axe");
+    noIssues();
+  });
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="id">
+<head>
+<!--@head-->
+<title>Rapor CRL | Mango</title>
+</head>
+<body class="bg-background text-foreground antialiased">
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-layer focus:px-4 focus:py-2 focus:text-sm focus:shadow-lift">Lewati ke isi</a>
+  <!--@include app-bar-->
+  <main id="main" class="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 sm:px-6">
+    <!--@include poksi-nav-->
+    <h1 class="font-display text-4xl font-medium tracking-tight">Rapor CRL Pusat Riset</h1>
+    <p id="subjudul" class="mt-2 text-[15px] text-muted-foreground-1">Memuat rapor...</p>
+    <div id="state" class="mt-4" aria-live="polite"></div>
+    <div id="hasil" class="mt-6"></div>
+    <section id="masukan-box" class="card card-pad mt-6" aria-labelledby="h-masukan" hidden>
+      <h2 id="h-masukan" class="font-display text-2xl font-medium tracking-tight">Masukan ACC</h2>
+      <div id="masukan" class="mt-4"></div>
+    </section>
+  </main>
+  <script type="module" src="/assets/js/pages/rapor.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="id">
+<head>
+<!--@head-->
+<title>Pusat Riset | Panel ACC Mango</title>
+</head>
+<body class="min-h-screen bg-background-1 text-foreground antialiased">
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[100] focus:rounded-lg focus:bg-layer focus:px-3 focus:py-2 focus:text-sm focus:shadow">Lewati ke isi</a>
+  <div id="admin-nav"></div>
+  <div class="lg:ps-64">
+  <main id="main" class="mx-auto max-w-4xl px-4 pb-16 pt-8 sm:px-6">
+    <h1 class="font-display text-4xl font-medium tracking-tight">Pusat Riset</h1>
+    <p class="mt-1.5 text-[15px] text-muted-foreground-1">Daftar Pusat Riset yang mengisi formulir CRL. Kode undangan dibuat per Pusat Riset di halaman Kode undangan.</p>
+    <form id="form" class="card mt-6 flex flex-wrap items-end gap-3 p-5" novalidate>
+      <div class="min-w-64 flex-1"><label for="nama" class="label">Nama Pusat Riset baru</label><input id="nama" type="text" class="input" maxlength="120" autocomplete="off"></div>
+      <button id="submit" type="submit" class="btn btn-primary">Tambah</button>
+      <div id="form-error" role="alert" class="alert alert-error hidden w-full"></div>
+    </form>
+    <div id="state" aria-live="polite"></div>
+    <div id="list" class="mt-4"></div>
+  </main>
+  </div>
+  <script type="module" src="/assets/js/pages/admin-poksi.js"></script>
+</body>
+</html>

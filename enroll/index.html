@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id">
+<head>
+<!--@head-->
+<title>Tautkan ke Pusat Riset | Mango</title>
+</head>
+<body class="bg-background text-foreground antialiased">
+  <!--@include app-bar-->
+  <main id="main" class="mx-auto w-full max-w-lg px-4 pb-16 pt-10 sm:pt-14">
+    <div class="animate-rise">
+          <h1 class="font-display text-4xl font-medium tracking-tight">Tautkan ke Pusat Riset</h1>
+          <p id="intro" class="mt-2 text-[15px] text-muted-foreground-1">Akun Anda belum tertaut ke Pusat Riset. Kode undangan dari ACC menautkannya langsung; tanpa kode, pendaftaran menunggu ACC.</p>
+          <form id="form" method="post" class="card card-pad mt-8 space-y-5" novalidate>
+            <div id="form-error" role="alert" class="alert alert-error hidden"></div>
+            <div>
+              <label for="invite_code" class="label">Kode undangan Pusat Riset <span class="font-normal text-muted-foreground-1">(opsional)</span></label>
+              <input id="invite_code" name="invite_code" type="text" autocomplete="off" autocapitalize="characters" class="input">
+            </div>
+            <button id="submit" type="submit" class="btn btn-primary btn-lg w-full">Daftar</button>
+          </form>
+          <p class="mt-6 text-center text-sm"><a href="/profile/" class="link">Kembali ke profil</a></p>
+    </div>
+  </main>
+  <script type="module" src="/assets/js/pages/enroll.js"></script>
+</body>
+</html>
