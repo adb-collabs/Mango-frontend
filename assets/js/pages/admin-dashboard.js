@@ -1,5 +1,6 @@
 import "../common.js";
 import * as api from "../api.js";
+import * as session from "../session.js";
 import { formatDateShort, h, icon, mount } from "../ui.js";
 import { makeChart } from "../admin/charts.js";
 import { BTN, BTN_PRIMARY, CARD, avatar, errorState, link, loadingState, orDash, startAdmin, table } from "../admin/kit.js";
@@ -21,6 +22,14 @@ if (await startAdmin("dasbor")) await load();
 async function load() {
   mount(state, loadingState());
   try {
+    // Dir ACC hanya menerima angka formulir dan Pusat Riset; daftar akun hanya untuk Superadmin.
+    if ((session.getUser() || {}).role !== "superadmin") {
+      const d = await api.get("/admin/dashboard");
+      mount(state);
+      content.classList.remove("hidden");
+      renderDirACC(d);
+      return;
+    }
     const [d, terbaru] = await Promise.all([api.get("/admin/dashboard"), api.get("/admin/users?limit=5")]);
     mount(state);
     content.classList.remove("hidden");
@@ -55,6 +64,35 @@ function chartBox(title, label) {
   return { canvas, node: h("div", { class: `${CARD} min-w-0 p-5` }, h("h3", { class: "mb-3 text-sm font-semibold", text: title }), h("div", { class: "h-56" }, canvas)) };
 }
 
+function chartFormulir(canvas, a) {
+  makeChart(canvas, (t) => ({
+    type: "bar",
+    data: { labels: ["Draf", "Terkirim"], datasets: [{
+      label: "Formulir",
+      data: [a.draf, a.terkirim],
+      backgroundColor: [t.c.pending, t.c.approved],
+      borderRadius: 4,
+    }] },
+    options: { plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 } } } },
+  }));
+}
+
+function renderDirACC(d) {
+  document.getElementById("subjudul").textContent = "Ringkasan formulir CRL Pusat Riset.";
+  const a = d.asesmen;
+  const cEnroll = chartBox("Status formulir", "Jumlah Pusat Riset dengan formulir draf dan terkirim; angkanya juga ada di kartu di atas.");
+  mount(content,
+    section("Formulir Pusat Riset",
+      h("div", { class: "grid gap-4 sm:grid-cols-3" },
+        stat("Pusat Riset", d.poksi, { ico: "layers", tone: "primary" }),
+        stat("Formulir terkirim", a.terkirim, { href: "/admin/crl/", ico: "check-circle", tone: "success" }),
+        stat("Formulir draf", a.draf, { href: "/admin/crl/", ico: "clock", tone: "neutral" }))),
+    section("Ringkasan visual", h("div", { class: "grid gap-4 md:grid-cols-2" }, cEnroll.node)),
+    h("div", { class: "flex flex-wrap gap-3" },
+      h("a", { href: api.withBase("/admin/crl/"), class: BTN_PRIMARY }, "Buka rekap CRL", icon("arrow-right"))));
+  chartFormulir(cEnroll.canvas, a);
+}
+
 function render(d, terbaru) {
   const u = d.users, e = d.enrollments, k = d.kode_undangan, a = d.asesmen;
 
@@ -69,11 +107,12 @@ function render(d, terbaru) {
         stat("Formulir terkirim", a.terkirim, { href: "/admin/crl/", ico: "check-circle", tone: "success" }),
         stat("Formulir draf", a.draf, { href: "/admin/crl/", ico: "clock", tone: "neutral" }))),
     section("Pengguna",
-      h("div", { class: "grid gap-4 sm:grid-cols-2 lg:grid-cols-5" },
+      h("div", { class: "grid gap-4 sm:grid-cols-2 lg:grid-cols-3" },
         stat("Total", u.total, { href: "/admin/users/", ico: "users", tone: "primary" }),
         stat("Aktif", u.aktif, { href: "/admin/users/?aktif=true", ico: "user-check", tone: "success" }),
         stat("Nonaktif", u.nonaktif, { href: "/admin/users/?aktif=false", ico: "x", tone: "danger" }),
-        stat("Admin", u.admin, { href: "/admin/users/?role=admin", ico: "shield-check", tone: "primary" }),
+        stat("Dir ACC", u.diracc, { href: "/admin/users/?role=diracc", ico: "user-check", tone: "primary" }),
+        stat("Superadmin", u.superadmin, { href: "/admin/users/?role=superadmin", ico: "shield-check", tone: "primary" }),
         stat("Pendaftar 7 hari", d.pendaftar_7_hari, { ico: "trending-up", tone: "neutral" }))),
     section("Ringkasan visual",
       h("div", { class: "grid gap-4 md:grid-cols-2 xl:grid-cols-3" }, cEnroll.node, cUsers.node, kodeCard(k))),
@@ -88,16 +127,7 @@ function render(d, terbaru) {
       h("a", { href: api.withBase("/admin/crl/"), class: BTN_PRIMARY }, "Buka rekap CRL", icon("arrow-right")),
       h("a", { href: api.withBase("/admin/invite-codes/"), class: "btn btn-outline" }, "Kelola kode undangan")));
 
-  makeChart(cEnroll.canvas, (t) => ({
-    type: "bar",
-    data: { labels: ["Draf", "Terkirim"], datasets: [{
-      label: "Formulir",
-      data: [a.draf, a.terkirim],
-      backgroundColor: [t.c.pending, t.c.approved],
-      borderRadius: 4,
-    }] },
-    options: { plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 } } } },
-  }));
+  chartFormulir(cEnroll.canvas, a);
   makeChart(cUsers.canvas, (t) => ({
     type: "doughnut",
     data: { labels: ["Aktif", "Nonaktif"], datasets: [{ data: [u.aktif, u.nonaktif], backgroundColor: [t.c.active, t.c.danger], borderWidth: 0 }] },

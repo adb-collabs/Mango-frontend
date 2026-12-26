@@ -4,7 +4,8 @@ import * as session from "../session.js";
 import { badge, enrollmentBadge, formatDate, formatDateTime, h, mount, toast } from "../ui.js";
 import { confirmDialog } from "../admin/dialog.js";
 import { actionsFor } from "../admin/enrollment-actions.js";
-import { BTN, BTN_DANGER, CARD, avatar, errorState, link, loadingState, orDash, startAdmin, table } from "../admin/kit.js";
+import { PERAN, labelPeran } from "../auth.js";
+import { BTN, BTN_DANGER, CARD, avatar, badgePeran, errorState, link, loadingState, orDash, select, startAdmin, table } from "../admin/kit.js";
 
 const METODE = { password: "Email dan kata sandi", google: "Google" };
 
@@ -22,7 +23,7 @@ const id = new URLSearchParams(location.search).get("id") || "";
 const state = document.getElementById("state");
 const content = document.getElementById("content");
 
-if (await startAdmin("pengguna")) await load();
+if (await startAdmin("pengguna", { superadmin: true })) await load();
 
 async function load() {
   if (!id) {
@@ -76,19 +77,28 @@ function render({ user: u, sessions, max_sessions: batas }) {
     },
   }).then((ok) => ok && change());
 
-  const toAdmin = u.role !== "admin";
-  const changeRole = () => confirmDialog({
-    title: toAdmin ? "Jadikan admin?" : "Jadikan peserta?",
-    message: toAdmin
-      ? `${u.name} akan dapat mengelola pengguna, pendaftaran, dan kode undangan.`
-      : `${u.name} kehilangan akses ke panel admin.`,
-    confirmLabel: toAdmin ? "Jadikan admin" : "Jadikan pengurus",
-    danger: !toAdmin,
-    onConfirm: async () => {
-      await api.post(`/admin/users/${encodeURIComponent(u.id)}/change-role`, { role: toAdmin ? "admin" : "user" });
-      toast(toAdmin ? `${u.name} sekarang admin.` : `${u.name} sekarang pengurus Pusat Riset.`);
-    },
-  }).then((ok) => ok && change());
+  const AKIBAT = {
+    user: `${u.name} kehilangan akses ke panel ACC.`,
+    diracc: `${u.name} akan dapat membaca rekap dan isian CRL, mengunduh CSV, dan memberi masukan, tanpa akses ke akun, penautan, kode undangan, dan daftar Pusat Riset.`,
+    superadmin: `${u.name} akan memegang seluruh panel ACC: akun dan peran, penautan, kode undangan, daftar Pusat Riset, serta rekap CRL dan masukan.`,
+  };
+  const roleSel = select(PERAN, u.role, { class: "select w-auto", disabled: self, "aria-label": "Peran" });
+  const roleBtn = h("button", { type: "button", class: BTN, disabled: true, text: "Ubah peran" });
+  roleSel.addEventListener("change", () => { roleBtn.disabled = self || roleSel.value === u.role; });
+  const changeRole = () => {
+    const role = roleSel.value;
+    return confirmDialog({
+      title: `Jadikan ${labelPeran(role)}?`,
+      message: AKIBAT[role],
+      confirmLabel: `Jadikan ${labelPeran(role)}`,
+      danger: role === "user",
+      onConfirm: async () => {
+        await api.post(`/admin/users/${encodeURIComponent(u.id)}/change-role`, { role });
+        toast(`${u.name} sekarang ${labelPeran(role)}.`);
+      },
+    }).then((ok) => ok && change());
+  };
+  roleBtn.addEventListener("click", changeRole);
 
   const enrollmentCard = (e) => h("li", { class: `${CARD} p-4` },
     h("div", { class: "flex flex-wrap items-center justify-between gap-2" },
@@ -101,7 +111,7 @@ function render({ user: u, sessions, max_sessions: batas }) {
     h("section", { "aria-labelledby": "h-profil", class: `${CARD} p-5` },
       h("div", { class: "flex flex-wrap items-center justify-between gap-3" },
         h("div", { class: "flex items-center gap-4" }, avatar(u.name, "size-14 text-base"), h("h2", { id: "h-profil", class: "font-display text-3xl font-medium tracking-tight", text: u.name })),
-        h("div", { class: "flex flex-wrap items-center gap-2" }, u.role === "admin" ? badge("Admin", "ok") : badge("Pengurus Pusat Riset"), u.is_active ? badge("Aktif", "ok") : badge("Nonaktif", "danger"))),
+        h("div", { class: "flex flex-wrap items-center gap-2" }, badgePeran(u.role), u.is_active ? badge("Aktif", "ok") : badge("Nonaktif", "danger"))),
       h("div", { class: "mt-4" }, dl([
         ["Email", u.email],
         ["Afiliasi", orDash(u.affiliation)],
@@ -111,7 +121,7 @@ function render({ user: u, sessions, max_sessions: batas }) {
       ])),
       h("div", { class: "mt-5 flex flex-wrap items-center gap-2 border-t border-layer-line pt-4" },
         h("button", { type: "button", class: u.is_active ? BTN_DANGER : BTN, disabled: self, on: { click: toggleActive }, text: u.is_active ? "Nonaktifkan akun" : "Aktifkan akun" }),
-        h("button", { type: "button", class: toAdmin ? BTN : BTN_DANGER, disabled: self, on: { click: changeRole }, text: toAdmin ? "Jadikan admin" : "Jadikan pengurus" }),
+        h("div", { class: "flex flex-wrap items-center gap-2" }, roleSel, roleBtn),
         self ? h("p", { class: "text-xs text-muted-foreground-1", text: "Ini akun Anda: status dan peran tidak dapat diubah dari sini." }) : null)),
     h("section", { "aria-labelledby": "h-sesi" },
       h("div", { class: "mb-3 flex flex-wrap items-center justify-between gap-3" },

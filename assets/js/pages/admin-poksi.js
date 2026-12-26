@@ -27,7 +27,7 @@ form.addEventListener("submit", async (e) => {
   setBusy(btn, false);
 });
 
-if (await startAdmin("poksi")) await load();
+if (await startAdmin("poksi", { superadmin: true })) await load();
 
 async function load() {
   mount(state, loadingState());

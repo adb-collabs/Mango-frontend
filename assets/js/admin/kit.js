@@ -2,7 +2,7 @@
 // Semua DOM dibangun dengan h() (createElement/textContent), tanpa innerHTML.
 import * as api from "../api.js";
 import * as auth from "../auth.js";
-import { h, icon, scrollRegion } from "../ui.js";
+import { badge, h, icon, scrollRegion } from "../ui.js";
 import { renderAdminNav } from "./nav.js";
 
 // Kelas komponen terpusat (lihat @layer components di input.css).
@@ -14,11 +14,18 @@ export const BTN_DANGER_SOLID = "btn btn-danger-solid";
 export const CARD = "card";
 export const LINK = "link";
 
-// Halaman admin dimulai dengan ini: memastikan peran admin lalu memasang navigasi. false = halaman berpindah.
-export async function startAdmin(active) {
-  if (!(await auth.requireAdmin())) return false;
-  renderAdminNav(active);
+// Halaman panel ACC dimulai dengan ini: memastikan peran lalu memasang navigasi. false = halaman berpindah.
+// superadmin = true untuk halaman akun, penautan, kode undangan, dan Pusat Riset.
+export async function startAdmin(active, { superadmin = false } = {}) {
+  const user = await auth.requireStaf({ superadmin });
+  if (!user) return false;
+  renderAdminNav(active, user.role);
   return true;
+}
+
+// Lencana peran akun.
+export function badgePeran(role) {
+  return badge(auth.labelPeran(role), role === "superadmin" ? "ok" : role === "diracc" ? "trial" : "neutral");
 }
 
 // ── Bidang formulir ──

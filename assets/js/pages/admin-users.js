@@ -1,7 +1,8 @@
 import "../common.js";
 import * as api from "../api.js";
 import { badge, enrollmentBadge, formatDateShort, h, mount } from "../ui.js";
-import { INPUT, avatar, debounce, emptyState, errorState, field, link, loadingState, orDash, readQuery, select, startAdmin, table, writeQuery } from "../admin/kit.js";
+import { PERAN } from "../auth.js";
+import { INPUT, avatar, badgePeran, debounce, emptyState, errorState, field, link, loadingState, orDash, readQuery, select, startAdmin, table, writeQuery } from "../admin/kit.js";
 import { renderPager } from "../admin/pager.js";
 
 // Semua const yang dipakai fungsi di bawah harus dideklarasikan SEBELUM `await` tingkat modul
@@ -14,12 +15,12 @@ const list = document.getElementById("list");
 const pager = document.getElementById("pager");
 let seq = 0;
 
-if (await startAdmin("pengguna")) {
-  if (!["", "user", "admin"].includes(query.role)) query.role = "";
+if (await startAdmin("pengguna", { superadmin: true })) {
+  if (!["", ...PERAN.map(([v]) => v)].includes(query.role)) query.role = "";
   if (!["", "true", "false"].includes(query.aktif)) query.aktif = "";
   if (!["", "true"].includes(query.tergeser)) query.tergeser = "";
   const qInput = h("input", { type: "search", class: INPUT, value: query.q, autocomplete: "off", placeholder: "Nama atau email" });
-  const roleSel = select([["", "Semua"], ["user", "Pengurus Pusat Riset"], ["admin", "Admin"]], query.role);
+  const roleSel = select([["", "Semua"], ...PERAN], query.role);
   const aktifSel = select([["", "Semua"], ["true", "Aktif"], ["false", "Nonaktif"]], query.aktif);
   // Akun yang sesinya pernah tergeser login di perangkat lain: petunjuk akun dipakai melebihi batas perangkat.
   const geserSel = select([["", "Semua"], ["true", "Pernah tergeser"]], query.tergeser);
@@ -65,7 +66,7 @@ function render(res) {
     res.users.map((u) => [
       h("div", { class: "flex items-center gap-3" }, avatar(u.name), h("div", { class: "min-w-0" }, link(`/admin/users-detail/?id=${encodeURIComponent(u.id)}`, u.name), h("div", { class: "text-xs text-muted-foreground-1", text: u.email }))),
       orDash(u.affiliation),
-      u.role === "admin" ? badge("Admin", "ok") : badge("Pengurus Pusat Riset"),
+      badgePeran(u.role),
       h("div", { class: "space-y-1" },
         u.is_active ? badge("Aktif", "ok") : badge("Nonaktif", "danger"),
         u.sessions_evicted > 0 ? h("div", {}, badge(`Sesi tergeser ${u.sessions_evicted} kali`, "pending")) : null,

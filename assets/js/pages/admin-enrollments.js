@@ -14,7 +14,7 @@ const list = document.getElementById("list");
 const pager = document.getElementById("pager");
 let seq = 0;
 
-if (await startAdmin("pendaftaran")) {
+if (await startAdmin("pendaftaran", { superadmin: true })) {
   // Nilai filter di URL bisa ketikan manual: yang tidak dikenal dibuang agar tidak memicu galat 400.
   if (!["pending", "approved", "all"].includes(query.status)) query.status = DEFAULTS.status;
   const statusSel = select([["pending", "Menunggu ACC"], ["approved", "Tertaut"], ["all", "Semua"]], query.status);

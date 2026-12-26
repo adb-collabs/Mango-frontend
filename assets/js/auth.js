@@ -8,18 +8,25 @@ export function requireLogin() {
   return false;
 }
 
-// Halaman admin: harus masuk dan berperan admin. Cache pengguna bisa basi (peran baru diubah), jadi bila
-// cache bukan admin, peran disegarkan dari /me sebelum menyingkirkan pengguna. Penegakan sebenarnya
-// tetap di backend (RequireAdmin menjawab 403); ini hanya agar bukan-admin tidak melihat kerangka halaman.
-export async function requireAdmin() {
-  if (!requireLogin()) return false;
+// Peran akun dan labelnya. Dir ACC membaca panel CRL dan memberi masukan; Superadmin memegang seluruh panel ACC.
+export const PERAN = [["user", "Pengurus Pusat Riset"], ["diracc", "Dir ACC"], ["superadmin", "Superadmin"]];
+export const labelPeran = (role) => (PERAN.find(([v]) => v === role) || [])[1] || role;
+export const isStaf = (role) => role === "diracc" || role === "superadmin";
+
+// Halaman panel ACC: harus masuk dan berperan staf (Superadmin bila superadmin = true). Cache pengguna bisa basi
+// (peran baru diubah), jadi bila cache tidak memenuhi, peran disegarkan dari /me sebelum menyingkirkan pengguna.
+// Penegakan sebenarnya tetap di backend (RequireStaf/RequireSuperadmin menjawab 403); ini hanya agar pengguna tanpa
+// akses tidak melihat kerangka halaman. Dir ACC yang membuka halaman Superadmin dibawa ke rekap CRL.
+export async function requireStaf({ superadmin = false } = {}) {
+  if (!requireLogin()) return null;
+  const cukup = (u) => u && (superadmin ? u.role === "superadmin" : isStaf(u.role));
   let user = session.getUser();
-  if (!user || user.role !== "admin") {
+  if (!cukup(user)) {
     try { user = (await loadMe({ noFollow: true })).user; } catch { user = null; }
   }
-  if (user && user.role === "admin") return true;
-  api.goReplace("/formulir/");
-  return false;
+  if (cukup(user)) return user;
+  api.goReplace(user && isStaf(user.role) ? "/admin/crl/" : "/formulir/");
+  return null;
 }
 
 // Halaman tamu (login, daftar): bila sudah punya token, kirim ke tujuan yang ditentukan backend.

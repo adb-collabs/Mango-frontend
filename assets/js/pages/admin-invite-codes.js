@@ -28,7 +28,7 @@ function toDateInput(iso) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-if (await startAdmin("kode")) {
+if (await startAdmin("kode", { superadmin: true })) {
   if (!STATES.some(([v]) => v === query.state)) query.state = DEFAULTS.state;
   const stateSel = select(STATES, query.state);
   mount(document.getElementById("filters"),

@@ -322,6 +322,52 @@ test("ACC: rekap CRL, detail, dan masukan yang tampil di rapor Pusat Riset", asy
   await p.context.close();
 });
 
+test("Superadmin mengangkat Dir ACC; Dir ACC hanya membuka rekap CRL, detail, masukan, dan dasbor ringkas", async () => {
+  const dir = { email: `dir-${uid()}@example.test`, password: PASSWORD };
+  const r = await api("/register", { method: "POST", body: { name: "Direktur E2E", email: dir.email, password: dir.password, affiliation: "ACC" } });
+  assert.equal(r.status, 201, "daftar calon Dir ACC");
+
+  const s = await authed(ADMIN);
+  await s.page.goto(WEB + `/admin/users-detail/?id=${encodeURIComponent(r.data.user.id)}`);
+  await adminReady(s.page);
+  const ubah = s.page.getByRole("button", { name: "Ubah peran" });
+  assert.equal(await ubah.isDisabled(), true, "tombol ubah peran nonaktif selama peran tidak berubah");
+  await s.page.getByLabel("Peran", { exact: true }).selectOption("diracc");
+  await ubah.click();
+  await s.page.locator("dialog[open]").getByRole("button", { name: "Jadikan Dir ACC" }).click();
+  await until(async () => /Dir ACC/.test(await s.page.locator("#h-profil").locator("xpath=..").locator("xpath=..").textContent()), "lencana Dir ACC");
+  await shot(s.page, "detail-pengguna-peran");
+  await s.page.goto(WEB + "/admin/dashboard/");
+  await adminReady(s.page);
+  assert.match(await s.page.locator("#content").textContent(), /Dir ACC.*Superadmin/s, "dasbor Superadmin menghitung kedua peran staf");
+  await shot(s.page, "dasbor-superadmin");
+  noIssues();
+  await s.context.close();
+
+  const { context, page } = await authed(dir);
+  await page.goto(WEB + "/admin/crl/");
+  await adminReady(page);
+  const menu = (await page.locator('nav[aria-label="Menu admin"] a').allTextContents()).map((t) => t.trim());
+  assert.deepEqual(menu, ["Rekap CRL", "Dasbor"], "menu Dir ACC");
+  assert.match(await page.locator("#admin-menu").textContent(), /Dir ACC/, "label peran di menu");
+  await page.locator("tr", { hasText: poksiA.nama }).getByRole("link", { name: poksiA.nama }).click();
+  await page.waitForURL(`**${BASE}/admin/crl-detail/**`);
+  await adminReady(page);
+  await page.getByRole("button", { name: "Simpan masukan" }).waitFor();
+
+  await page.goto(WEB + "/admin/users/");
+  await page.waitForURL(`**${BASE}/admin/crl/`);
+  await page.goto(WEB + "/admin/dashboard/");
+  await adminReady(page);
+  const isi = await page.locator("#content").textContent();
+  assert.match(isi, /Formulir Pusat Riset/);
+  assert.doesNotMatch(isi, /Pendaftar terbaru|Kelola kode undangan/, "dasbor Dir ACC tanpa data akun");
+  await noLeakyText(page, "dasbor Dir ACC");
+  await shot(page, "dasbor-dir-acc");
+  noIssues();
+  await context.close();
+});
+
 test("daftar tanpa kode menunggu ACC; ACC menautkan lewat dialog lalu formulir terbuka", async () => {
   const { context, page } = await newPage();
   await registerViaUI(page, { email: nunggu.email });
