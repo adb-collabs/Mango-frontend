@@ -261,7 +261,7 @@ test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap men
 
   await page.click("#btn-kirim");
   await page.locator("#masalah:not(.hidden)").waitFor();
-  assert.match(await page.locator("#masalah").textContent(), /Bukti untuk trl\.1 belum diisi/);
+  assert.doesNotMatch(await page.locator("#masalah").textContent(), /Bukti untuk/, "bukti opsional tidak menahan pengiriman");
   assert.match(await page.locator("#masalah").textContent(), /Program yang sedang berjalan baris 2 belum lengkap/);
   assert.match(await page.locator("#masalah").textContent(), /Produk atau layanan yang sudah ada belum diisi/);
 
@@ -276,6 +276,8 @@ test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap men
   assert.match(rapor, /Menuju Gate 3 Validasi Lapangan/);
   assert.match(rapor, /Data Pengujian UMKM/);
   assert.doesNotMatch(rapor, /Katsinov/, "rapor tanpa Katsinov");
+  assert.match(rapor, /Bukti belum ada untuk 1 isian/, "jawaban H1 tanpa bukti ditandai");
+  assert.match(rapor, /Jawaban H1\./);
   assert.match(rapor, /Profil kesiapan inovasi/);
   assert.match(await page.locator("#masukan").textContent(), /belum memberikan masukan/);
   await noLeakyText(page, "rapor");
@@ -294,6 +296,7 @@ test("ACC: rekap CRL, detail, dan masukan yang tampil di rapor Pusat Riset", asy
   await baris.getByRole("link", { name: poksiA.nama }).click();
   await page.waitForURL(`**${BASE}/admin/crl-detail/**`);
   await adminReady(page);
+  assert.match(await page.locator("#content").textContent(), /Bukti belum ada untuk 1 isian/, "penanda bukti tampil di panel ACC");
   await page.locator("#m-kekuatan").fill("Dasar riset hulu kokoh");
   await page.locator("#m-kematangan").selectOption("Berkembang");
   await page.getByRole("button", { name: "Simpan masukan" }).click();

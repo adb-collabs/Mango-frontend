@@ -79,7 +79,8 @@ export function renderJalurGate(ins, hasil, dokumen) {
         const ada = dokumen ? dokumen[d] === "Ada" : false;
         return h("li", { class: "flex items-start gap-1.5" },
           icon(ada ? "check-circle" : "x", `mt-1 size-3.5 shrink-0 ${ada ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground-1"}`),
-          h("span", { text: (k.dokumen[d] || d).replace(/^Gate \d+: /, "") }));
+          h("span", {}, (k.dokumen[d] || d).replace(/^Gate \d+: /, ""),
+            ada && tanpaBukti(hasil).has(d) ? h("span", { class: "ms-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300", text: "bukti belum ada" }) : null));
       };
       const jalur = (judul, daftar) => h("li", {},
         h("span", { class: "block text-xs font-semibold text-muted-foreground-1", text: judul }),
@@ -107,18 +108,20 @@ export function renderJalurGate(ins, hasil, dokumen) {
 
 // ── Tangga TRL dan IRL ──
 export function renderTangga(ins, hasil) {
-  const baris = (label, nama, rata, tercapai, catatan) => h("li", { class: "grid items-center gap-x-4 gap-y-1 border-b border-line-2 py-3 last:border-0 sm:grid-cols-[4rem_minmax(0,1fr)_10rem_auto]" },
+  const kosong = tanpaBukti(hasil);
+  const baris = (label, nama, rata, tercapai, catatan, kunci) => h("li", { class: "grid items-center gap-x-4 gap-y-1 border-b border-line-2 py-3 last:border-0 sm:grid-cols-[4rem_minmax(0,1fr)_10rem_auto]" },
     h("span", { class: "text-sm font-semibold", text: label }),
     h("div", { class: "min-w-0" },
       h("p", { class: "text-sm leading-6", text: nama }),
       catatan ? h("p", { class: "text-xs text-muted-foreground-1", text: catatan }) : null),
     h("div", { class: "flex items-center gap-2" }, batang(rata, `${label}: rata-rata capaian ${persen(rata)}`),
       h("span", { class: "w-20 shrink-0 text-xs text-muted-foreground-1", text: persen(rata) })),
-    h("span", { class: "sm:justify-self-end" }, tercapai ? badge("Tercapai", "ok") : badge("Belum", "neutral")));
+    h("span", { class: "flex flex-wrap gap-1.5 sm:justify-self-end" }, tercapai ? badge("Tercapai", "ok") : badge("Belum", "neutral"),
+      kosong.has(kunci) ? badge("Bukti belum ada", "pending") : null));
   const trl = [...ins.trl].reverse().map((t) => baris(`TRL ${t.tingkat}`, t.nama, hasil.rata_trl[t.tingkat], hasil.trl_tercapai[t.tingkat],
-    hasil.rata_trl[t.tingkat] > 0 ? `daftar ${hasil.daftar_trl[t.tingkat] === "padanan" ? "padanan layanan dan sosial humaniora" : "teknologi dan produk"}` : ""));
+    hasil.rata_trl[t.tingkat] > 0 ? `daftar ${hasil.daftar_trl[t.tingkat] === "padanan" ? "padanan layanan dan sosial humaniora" : "teknologi dan produk"}` : "", `trl.${t.tingkat}`));
   const irl = [...ins.irl].reverse().map((r) => baris(`IRL ${r.tingkat}`, `${r.nama} (${r.nama_en})`, hasil.rata_irl[r.tingkat], hasil.irl_tercapai[r.tingkat],
-    hasil.rata_irl[r.tingkat] > 0 ? `daftar ${(hasil.daftar_irl || [])[r.tingkat] === "padanan" ? "padanan layanan dan sosial humaniora" : "teknologi dan produk"}` : ""));
+    hasil.rata_irl[r.tingkat] > 0 ? `daftar ${(hasil.daftar_irl || [])[r.tingkat] === "padanan" ? "padanan layanan dan sosial humaniora" : "teknologi dan produk"}` : "", `irl.${r.tingkat}`));
   return lipatan("h-tangga", "Tangga kesiapan TRL dan IRL", `TRL ${hasil.trl} dan IRL ${hasil.irl}; tingkat tercapai bila rata-rata capaiannya minimal ${ins.ambang} persen (aturan TKT-Meter).`,
     h("div", { class: "space-y-4" },
       h("div", { class: "card p-5" }, h("h3", { class: "font-semibold", text: `Kesiapan teknis (TRL ${hasil.trl})` }), h("ol", { class: "mt-2" }, trl)),
@@ -180,14 +183,34 @@ export function renderProfilInovasi(ins, hasil) {
         h("div", { class: "flex items-center gap-2" },
           h("progress", { class: "meter", value: String(v), max: "9", "aria-label": `${d.nama}: tingkat ${v} dari 9` }),
           h("span", { class: "w-20 shrink-0 text-xs text-muted-foreground-1", text: v ? `tingkat ${v}/9` : "belum" })),
-        h("span", { class: "sm:justify-self-end" }, d.kode === r.titik_lemah ? badge("Titik lemah", "pending") : null));
+        h("span", { class: "flex flex-wrap gap-1.5 sm:justify-self-end" }, d.kode === r.titik_lemah ? badge("Titik lemah", "pending") : null,
+          tanpaBukti(hasil).has(d.kode) ? badge("Bukti belum ada", "pending") : null));
     }))));
+}
+
+// Bukti bersifat opsional; kunci bukti yang kosong saat formulir dikirim ditandai di rapor dan panel ACC.
+function tanpaBukti(hasil) { return new Set(hasil.bukti_belum_ada || []); }
+
+export function renderBuktiBelumAda(ins, hasil) {
+  const daftar = hasil.bukti_belum_ada || [];
+  if (!daftar.length) return null;
+  const k = kamus(ins);
+  const dimensi = Object.fromEntries((ins.profil_inovasi?.dimensi || []).map((d) => [d.kode, d.nama]));
+  const label = (x) => /^trl\.\d+$/.test(x) ? `TRL ${x.slice(4)}`
+    : /^irl\.\d+$/.test(x) ? `IRL ${x.slice(4)}`
+      : k.dokumen[x] ? `Dokumen ${k.dokumen[x]}`
+        : dimensi[x] ? `Profil inovasi: ${dimensi[x]}`
+          : `Jawaban ${x}`;
+  return h("section", { class: "alert alert-info", "aria-label": "Bukti belum ada" },
+    h("p", { class: "font-semibold", text: `Bukti belum ada untuk ${daftar.length} isian` }),
+    h("p", { class: "mt-1 text-sm leading-6", text: daftar.map(label).join("; ") + "." }));
 }
 
 // Rapor lengkap: ringkasan, jalur gate, tangga, kekurangan, serta profil kesiapan inovasi bila ada.
 export function renderHasil(ins, hasil, dokumen) {
   return h("div", { class: "space-y-4" },
     h("div", { class: "pb-4" }, renderRingkasan(ins, hasil)),
+    renderBuktiBelumAda(ins, hasil),
     renderJalurGate(ins, hasil, dokumen),
     renderKekurangan(ins, hasil),
     renderTangga(ins, hasil),
