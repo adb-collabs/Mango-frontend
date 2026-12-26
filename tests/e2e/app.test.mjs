@@ -139,7 +139,9 @@ async function buatKode(poksiId) {
 // Isian lengkap untuk CRL 2: TRL 1 sampai 4 dan IRL 1 sampai 3 penuh, dokumen Gate 1 dan 2 ada, semua berbukti.
 async function isianCRL2() {
   const ins = (await api("/instrumen")).data.instrumen;
-  const profil = Object.fromEntries(ins.profil.map((p) => [p.kode, "isi " + p.label]));
+  const profil = Object.fromEntries(ins.profil.filter((p) => !p.kolom).map((p) => [p.kode, p.pilihan ? "umum" : "isi " + p.label]));
+  const daftar = Object.fromEntries(ins.profil.filter((p) => p.kolom).map((p) => [p.kode, { belum_ada: true, baris: [] }]));
+  daftar.program = { belum_ada: false, baris: [{ nama: "Pendampingan UMKM kuliner", sumber: "Hibah internal", mulai: "2025", selesai: "2026" }] };
   const capaian = {}, bukti = {}, dokumen = {};
   for (const t of ins.trl.filter((x) => x.tingkat <= 4)) {
     for (const b of t.umum) capaian[b.kode] = 100;
@@ -150,7 +152,7 @@ async function isianCRL2() {
     bukti["irl." + r.tingkat] = `https://contoh.id/irl-${r.tingkat}`;
   }
   for (const k of ["dok.g1.konsep", "dok.g2.mbd", "dok.g2.paten"]) { dokumen[k] = "Ada"; bukti[k] = "https://contoh.id/" + k; }
-  return { profil, jawaban: { H1: "Riset dasar sudah berjalan" }, capaian, dokumen, bukti };
+  return { profil, daftar, jawaban: { H1: "Riset dasar sudah berjalan" }, capaian, dokumen, bukti };
 }
 
 const pengurus = { email: `pengurus-${uid()}@example.test`, password: PASSWORD };
@@ -203,9 +205,65 @@ test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap men
   assert.equal(await page.locator('[data-capaian="trl.1.u1"]').inputValue(), "100", "capaian tersimpan");
   assert.equal(await page.locator('[data-profil="nama_poksi"]').inputValue(), "Pusat Riset Uji", "profil tersimpan");
 
+  // Cabang jalur: layanan dan sosial humaniora menyembunyikan daftar dan dokumen teknologi dan produk; isiannya tidak disimpan.
+  assert.equal(await page.locator('#zona-H [data-jalur="umum"]:visible').count() > 0, true, "tanpa jalur semua daftar tampil");
+  await page.locator('[data-profil="jalur"]').selectOption("padanan");
+  assert.equal(await page.locator('#zona-H [data-jalur="umum"]:visible').count(), 0, "daftar dan dokumen umum tersembunyi");
+  assert.equal(await page.locator('#zona-H [data-jalur="padanan"]:visible').count() > 0, true, "daftar dan dokumen padanan tampil");
+  assert.equal(await page.locator('[data-capaian="trl.1.u1"]').isVisible(), false, "indikator umum tersembunyi");
+  assert.equal(await page.locator('[data-dokumen="dok.g1.konsep"]').isVisible(), false, "dokumen jalur umum tersembunyi");
+  await page.locator('[data-capaian="trl.1.s1"]').selectOption("80");
+  await page.locator("#bag-profil").scrollIntoViewIfNeeded();
+  await shot(page, "formulir-jalur-padanan");
+  await page.click("#btn-simpan");
+  await until(async () => /Terakhir disimpan/.test(await page.locator("#simpan-status").textContent()), "draf jalur tersimpan");
+  await page.reload();
+  await page.locator("#zona-H").waitFor();
+  assert.equal(await page.locator('[data-profil="jalur"]').inputValue(), "padanan", "jalur tersimpan");
+  assert.equal(await page.locator('[data-capaian="trl.1.s1"]').inputValue(), "80", "capaian padanan tersimpan");
+  assert.equal(await page.locator('[data-capaian="trl.1.u1"]').inputValue(), "", "capaian umum yang tersembunyi tidak disimpan");
+  assert.equal(await page.locator('[data-capaian="trl.1.u1"]').isVisible(), false, "cabang diterapkan setelah dimuat ulang");
+  await page.locator('[data-profil="jalur"]').selectOption("keduanya");
+  assert.equal(await page.locator('[data-capaian="trl.1.u1"]').isVisible(), true, "keduanya menampilkan semua daftar");
+
+  // Baris berulang di Bagian A: dua program, satu baris dihapus lalu ditambah lagi; mitra luar dicentang Belum ada.
+  const program = page.locator('[data-daftar="program"]');
+  await program.locator('[data-baris] [data-kolom="nama"]').first().fill("Pendampingan UMKM kuliner");
+  await program.locator('[data-baris] [data-kolom="sumber"]').first().fill("Hibah internal");
+  await program.locator('[data-baris] [data-kolom="mulai"]').first().fill("2025");
+  await program.locator('[data-baris] [data-kolom="selesai"]').first().fill("2026");
+  await program.getByRole("button", { name: "Tambah baris" }).click();
+  await program.locator('[data-baris] [data-kolom="nama"]').nth(1).fill("Dihapus");
+  await program.getByRole("button", { name: "Hapus baris Program yang sedang berjalan" }).nth(1).click();
+  assert.equal(await program.locator("[data-baris]").count(), 1, "baris terhapus");
+  await program.getByRole("button", { name: "Tambah baris" }).click();
+  await program.locator('[data-baris] [data-kolom="nama"]').nth(1).fill("Pelatihan pencatatan kas");
+  const mitra = page.locator('[data-daftar="mitra_luar"]');
+  await mitra.getByLabel("Belum ada").check();
+  assert.equal(await mitra.locator("[data-baris]").first().isVisible(), false, "Belum ada menyembunyikan baris");
+  await program.scrollIntoViewIfNeeded();
+  await shot(page, "formulir-baris-program");
+  await page.click("#btn-simpan");
+  await until(async () => /Terakhir disimpan/.test(await page.locator("#simpan-status").textContent()), "draf baris tersimpan");
+  await page.reload();
+  await page.locator("#zona-H").waitFor();
+  assert.equal(await program.locator("[data-baris]").count(), 2, "dua baris program tersimpan");
+  assert.equal(await program.locator('[data-kolom="nama"]').nth(1).inputValue(), "Pelatihan pencatatan kas");
+  assert.equal(await program.locator('[data-kolom="mulai"]').first().inputValue(), "2025");
+  assert.equal(await mitra.getByLabel("Belum ada").isChecked(), true, "centang Belum ada tersimpan");
+  assert.equal(await mitra.locator("[data-baris]").first().isVisible(), false);
+  assert.match(await page.locator("#simpan-status").textContent(), /Terakhir disimpan/, "memuat ulang tidak menandai perubahan");
+  assert.equal(await program.locator('[data-kolom="nama"]').first().isVisible(), false, "baris lengkap dimuat terlipat");
+  assert.equal(await program.locator('[data-kolom="nama"]').nth(1).isVisible(), true, "baris belum lengkap dimuat terbuka");
+  assert.match(await program.locator("summary").first().textContent(), /Pendampingan UMKM kuliner, Hibah internal, 2025, 2026/);
+  await program.scrollIntoViewIfNeeded();
+  await shot(page, "formulir-baris-terlipat");
+
   await page.click("#btn-kirim");
   await page.locator("#masalah:not(.hidden)").waitFor();
   assert.match(await page.locator("#masalah").textContent(), /Bukti untuk trl\.1 belum diisi/);
+  assert.match(await page.locator("#masalah").textContent(), /Program yang sedang berjalan baris 2 belum lengkap/);
+  assert.match(await page.locator("#masalah").textContent(), /Produk atau layanan yang sudah ada belum diisi/);
 
   const s = await login(pengurus.email, pengurus.password);
   assert.equal((await api("/asesmen/saya", { method: "PUT", token: s.token, body: await isianCRL2() })).status, 200);
@@ -244,6 +302,12 @@ test("ACC: rekap CRL, detail, dan masukan yang tampil di rapor Pusat Riset", asy
   await page.locator("summary", { hasText: "Zona hulu" }).click();
   await page.getByText("IRL 1. Gagasan dan peluang inovasi teridentifikasi", { exact: false }).first().scrollIntoViewIfNeeded();
   await shot(page, "admin-isian-irl");
+  await page.locator("summary", { hasText: "Profil Pusat Riset" }).click();
+  const tabelProgram = page.locator("table", { has: page.locator("caption", { hasText: "Program yang sedang berjalan" }) });
+  assert.match(await tabelProgram.textContent(), /Pendampingan UMKM kuliner.*Hibah internal.*2025.*2026/, "baris program tampil di panel ACC");
+  assert.match(await page.locator("#h-profil").locator("xpath=ancestor::details").textContent(), /Belum ada/, "butir Belum ada tampil");
+  await tabelProgram.scrollIntoViewIfNeeded();
+  await shot(page, "admin-profil-daftar");
   noIssues();
   await context.close();
 

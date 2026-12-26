@@ -60,9 +60,22 @@ function render(ins, a, nama) {
 function profilPoksi(ins, a) {
   const p = a.profil || {};
   return lipatan("h-profil", "Profil Pusat Riset", [p.ketua && `Ketua ${p.ketua}`, (p.s2 || p.s3) && `${p.s2 || 0} anggota S2, ${p.s3 || 0} anggota S3`, p.kepakaran].filter(Boolean).join("; ") || "Belum diisi",
-    h("dl", { class: `${CARD} grid gap-x-8 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-3` }, ins.profil.map((x) => h("div", { class: "min-w-0" },
-      h("dt", { class: "text-xs font-semibold text-muted-foreground-1", text: x.label }),
-      h("dd", { class: "mt-0.5 whitespace-pre-line break-words text-[15px]", text: orDash(p[x.kode]) })))));
+    h("div", { class: `${CARD} p-5` },
+      h("dl", { class: "grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3" }, ins.profil.filter((x) => !x.kolom).map((x) => h("div", { class: "min-w-0" },
+        h("dt", { class: "text-xs font-semibold text-muted-foreground-1", text: x.label }),
+        h("dd", { class: "mt-0.5 whitespace-pre-line break-words text-[15px]", text: orDash(x.pilihan?.find((o) => o.nilai === p[x.kode])?.teks || p[x.kode]) })))),
+      ins.profil.filter((x) => x.kolom).map((x) => daftarProfil(x, (a.daftar || {})[x.kode]))));
+}
+
+// Butir profil berbentuk baris berulang: tabel per butir, atau keterangan Belum ada / belum diisi.
+function daftarProfil(x, d) {
+  const judul = h("h3", { class: "text-xs font-semibold text-muted-foreground-1", text: x.label });
+  if (!d || (!d.belum_ada && !(d.baris || []).length)) return h("div", { class: "mt-5" }, judul, h("p", { class: "mt-0.5 text-[15px]", text: orDash("") }));
+  if (d.belum_ada) return h("div", { class: "mt-5" }, judul, h("p", { class: "mt-0.5 text-[15px]", text: "Belum ada" }));
+  return h("div", { class: "mt-5" }, judul, scrollRegion(h("div", { class: "mt-1.5 overflow-x-auto" }, h("table", { class: "tbl w-full" },
+    h("caption", { class: "sr-only", text: x.label }),
+    h("thead", {}, h("tr", {}, x.kolom.map((c) => h("th", { scope: "col", text: c.label })))),
+    h("tbody", {}, d.baris.map((b) => h("tr", {}, x.kolom.map((c) => h("td", { class: "align-top", text: orDash(b[c.kode]) }))))))), x.label));
 }
 
 // Teks pilihan yang dipilih Pusat Riset untuk satu indikator.

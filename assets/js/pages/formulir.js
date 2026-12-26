@@ -1,7 +1,7 @@
 import "../common.js";
 import * as api from "../api.js";
 import * as auth from "../auth.js";
-import { badge, formatDateTime, h, mount, scrollRegion, setBusy, showFormError, toast } from "../ui.js";
+import { badge, formatDateTime, h, icon, mount, scrollRegion, setBusy, showFormError, toast } from "../ui.js";
 
 // Instrumen Penilaian CRL Pusat Riset. Struktur pertanyaan, indikator beserta pilihannya, dan dokumen berasal dari
 // GET /instrumen, sehingga formulir ini selalu sama dengan instrumen dokumen. Isian disimpan sebagai draf (PUT /asesmen/saya); CRL dihitung
@@ -58,8 +58,8 @@ function kartu(id, judul, ...isi) {
 }
 
 // Satu daftar indikator: setiap indikator memuat teksnya, aspek (IRL), dan pilihan jawaban.
-function daftarIndikator(caption, awalan, butir) {
-  return h("div", { class: "mt-4" },
+function daftarIndikator(caption, awalan, butir, jalur) {
+  return h("div", { class: "mt-4", data: { jalur } },
     h("h5", { class: "text-sm font-semibold text-muted-foreground-1", text: caption }),
     h("ol", { class: "mt-2 divide-y divide-line-2 rounded-xl border border-line-2" }, butir.map((b, i) => {
       const no = `${awalan}${i + 1}`;
@@ -112,6 +112,85 @@ function bagianAturan() {
     h("p", { class: "mt-4 text-xs leading-5 text-muted-foreground-1", text: ins.sumber }));
 }
 
+// Butir profil berbentuk baris berulang (program, produk atau layanan, mitra luar, Pusat Riset lain): satu baris per
+// entri dengan kolom dari instrumen, tombol tambah dan hapus baris, serta centang "Belum ada".
+function barisDaftar(p, isi = {}) {
+  // Satu baris = lipatan: ringkasan isian di bilah lipatan, kolom tersusun ke bawah di dalamnya. Baris baru atau
+  // belum lengkap terbuka; baris lengkap yang dimuat tertutup.
+  const lengkap = p.kolom.every((c) => isi[c.kode]);
+  const ringkas = h("span", { class: "min-w-0 truncate font-medium" });
+  const kolom = p.kolom.map((c) => {
+    const ctl = c.pilihan
+      ? selectEl([["", "Belum dipilih"], ...c.pilihan.map((x) => [x.nilai, x.teks])], { data: { kolom: c.kode } })
+      : h("input", { type: "text", class: "input", autocomplete: "off", data: { kolom: c.kode },
+        ...(c.jenis === "tahun" ? { inputmode: "numeric", maxlength: "4" } : {}) });
+    ctl.value = isi[c.kode] || "";
+    return labeled(c.label, ctl);
+  });
+  const sel = h("div", { class: "fold my-0", data: { baris: "" } });
+  const perbarui = () => {
+    const nilai = [...sel.querySelectorAll("[data-kolom]")].map((el) => el.value.trim()).filter(Boolean);
+    ringkas.textContent = nilai.length ? nilai.join(", ") : "Baris baru";
+  };
+  const hapus = h("button", { type: "button", class: "btn btn-ghost btn-sm", text: "Hapus baris", on: { click: () => {
+    const wadah = sel.parentElement;
+    sel.remove();
+    if (!wadah.children.length) wadah.append(barisDaftar(p));
+    tandaiBerubah();
+  } } });
+  hapus.setAttribute("aria-label", `Hapus baris ${p.label}`);
+  sel.append(h("details", { open: lengkap ? null : true, on: { input: perbarui, change: perbarui } },
+    h("summary", {}, ringkas, icon("chevron-down", "fold-chevron")),
+    h("div", { class: "fold-body space-y-3" }, kolom, h("div", { class: "flex justify-end" }, hapus))));
+  perbarui();
+  return sel;
+}
+
+function daftarProfil(p) {
+  const wadah = h("div", { class: "mt-3 flex flex-col gap-3", data: { barisWadah: p.kode } }, barisDaftar(p));
+  const tambah = h("button", { type: "button", class: "btn btn-outline btn-sm mt-3", text: "Tambah baris", on: { click: () => {
+    const b = barisDaftar(p);
+    wadah.append(b);
+    b.querySelector("input, select")?.focus();
+    tandaiBerubah();
+  } } });
+  const belum = h("input", { type: "checkbox", class: "size-4 accent-primary", id: uid("belum"), data: { belumAda: p.kode } });
+  const atur = () => { wadah.hidden = belum.checked; tambah.hidden = belum.checked; };
+  belum.addEventListener("change", atur);
+  // min-w-0: fieldset bawaan peramban selebar isinya, sehingga ringkasan baris yang panjang melebarkan halaman ponsel.
+  return h("fieldset", { class: "min-w-0 sm:col-span-2", data: { daftar: p.kode } },
+    h("legend", { class: "label", text: p.label }),
+    p.keterangan ? h("p", { class: "hint mt-0", text: p.keterangan }) : null,
+    h("label", { for: belum.id, class: "mt-2 inline-flex items-center gap-2 text-sm" }, belum, "Belum ada"),
+    wadah, tambah);
+}
+
+function isiDaftar(a) {
+  form.querySelectorAll("[data-daftar]").forEach((fs) => {
+    const p = ins.profil.find((x) => x.kode === fs.dataset.daftar);
+    const d = a.daftar?.[p.kode] || {};
+    const wadah = fs.querySelector("[data-baris-wadah]");
+    wadah.replaceChildren(...(d.baris?.length ? d.baris.map((b) => barisDaftar(p, b)) : [barisDaftar(p)]));
+    const belum = fs.querySelector("[data-belum-ada]");
+    belum.checked = Boolean(d.belum_ada);
+    belum.dispatchEvent(new Event("change"));
+  });
+}
+
+function ambilDaftar() {
+  const out = {};
+  form.querySelectorAll("[data-daftar]").forEach((fs) => {
+    const belum_ada = fs.querySelector("[data-belum-ada]").checked;
+    const baris = belum_ada ? [] : [...fs.querySelectorAll("[data-baris]")].map((r) => {
+      const b = {};
+      r.querySelectorAll("[data-kolom]").forEach((el) => { const v = el.value.trim(); if (v) b[el.dataset.kolom] = v; });
+      return b;
+    }).filter((b) => Object.keys(b).length);
+    if (belum_ada || baris.length) out[fs.dataset.daftar] = { belum_ada, baris };
+  });
+  return out;
+}
+
 function build() {
   const nav = h("nav", { "aria-label": "Bagian formulir", class: "flex flex-wrap gap-2" },
     [["bag-petunjuk", "Petunjuk"], ["bag-profil", "Profil"], ...ins.zona.map((z) => ["zona-" + z.kode, z.nama]), ["bag-skema", "Daftar skema"], ...(ins.profil_inovasi ? [["bag-profil-inovasi", "Profil inovasi"]] : []), ["bag-aturan", "Penetapan CRL"]]
@@ -119,7 +198,11 @@ function build() {
 
   const profil = kartu("bag-profil", "Bagian A. Profil Pusat Riset",
     h("div", { class: "mt-4 grid gap-4 sm:grid-cols-2" },
-      ins.profil.map((p) => labeled(p.label, h("input", { type: "text", class: "input", autocomplete: "off", data: { profil: p.kode } })))));
+      ins.profil.map((p) => p.kolom
+        ? daftarProfil(p)
+        : p.pilihan
+          ? labeled(p.label, selectEl([["", "Belum dipilih"], ...p.pilihan.map((x) => [x.nilai, x.teks])], { data: { profil: p.kode } }), p.keterangan)
+          : labeled(p.label, h("input", { type: "text", class: "input", autocomplete: "off", data: { profil: p.kode } }), p.keterangan))));
 
   const zona = ins.zona.map((z) => {
     const gate = z.gate.map((n) => ins.gate.find((g) => g.no === n));
@@ -132,8 +215,8 @@ function build() {
       return h("div", { class: "rounded-2xl border border-line-2 p-4" },
         h("h4", { class: "font-semibold", text: `TRL ${t.tingkat}. ${t.nama}` }),
         h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: `Padanan layanan dan sosial humaniora: ${t.nama_padanan}. Diisi untuk ${t.lingkup === "seluruh" ? "seluruh produk atau kegiatan Pusat Riset" : "produk atau kegiatan unggulan"}. Isi daftar yang sesuai dengan kegiatan Pusat Riset.` }),
-        daftarIndikator("Indikator teknologi dan produk", `${t.tingkat}.`, t.umum),
-        daftarIndikator("Padanan layanan dan sosial humaniora", `${t.tingkat}.S`, t.padanan),
+        daftarIndikator("Indikator teknologi dan produk", `${t.tingkat}.`, t.umum, "umum"),
+        daftarIndikator("Padanan layanan dan sosial humaniora", `${t.tingkat}.S`, t.padanan, "padanan"),
         h("div", { class: "mt-3" }, labeled(`Tautan bukti TRL ${t.tingkat}`, urlInput("trl." + t.tingkat))));
     });
     const irl = z.irl.map((n) => {
@@ -141,11 +224,11 @@ function build() {
       return h("div", { class: "rounded-2xl border border-line-2 p-4" },
         h("h4", { class: "font-semibold", text: `IRL ${r.tingkat}. ${r.nama} (${r.nama_en})` }),
         h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: "Isi daftar yang sesuai dengan kegiatan Pusat Riset." }),
-        daftarIndikator("Indikator teknologi dan produk", `I${r.tingkat}.`, r.umum),
-        daftarIndikator("Padanan layanan dan sosial humaniora", `I${r.tingkat}.S`, r.padanan),
+        daftarIndikator("Indikator teknologi dan produk", `I${r.tingkat}.`, r.umum, "umum"),
+        daftarIndikator("Padanan layanan dan sosial humaniora", `I${r.tingkat}.S`, r.padanan, "padanan"),
         h("div", { class: "mt-3" }, labeled(`Tautan bukti IRL ${r.tingkat}`, urlInput("irl." + r.tingkat))));
     });
-    const dok = z.dokumen.map((d) => h("div", { class: "grid gap-3 border-b border-line-2 py-3 last:border-0 sm:grid-cols-[2fr_1fr_2fr]" },
+    const dok = z.dokumen.map((d) => h("div", { class: "grid gap-3 border-b border-line-2 py-3 last:border-0 sm:grid-cols-[2fr_1fr_2fr]", data: { jalur: d.jalur } },
       h("p", { class: "text-[15px] leading-6" }, h("span", { class: "font-semibold", text: `Gate ${d.gate}. ` }), d.nama,
         h("span", { class: "block text-xs text-muted-foreground-1", text: `Jalur ${JALUR[d.jalur].toLowerCase()}` })),
       labeled("Status", selectEl([["", "Belum diisi"], ["Ada", "Ada"], ["Belum", "Belum"]], { data: { dokumen: d.kode } })),
@@ -177,7 +260,18 @@ function build() {
     zona[0], skema, ...zona.slice(1), bagianProfilInovasi(), bagianAturan());
   form.addEventListener("input", tandaiBerubah);
   form.addEventListener("change", tandaiBerubah);
+  form.querySelector('[data-profil="jalur"]')?.addEventListener("change", terapkanJalur);
 }
+
+// Cabang formulir menurut jalur kegiatan Pusat Riset: jalur teknologi dan produk atau layanan dan sosial humaniora
+// menyembunyikan daftar indikator dan dokumen gate jalur lain; kosong atau "keduanya" menampilkan semuanya.
+function terapkanJalur() {
+  const v = form.querySelector('[data-profil="jalur"]')?.value;
+  const satu = v === "umum" || v === "padanan";
+  form.querySelectorAll("[data-jalur]").forEach((el) => { el.hidden = satu && el.dataset.jalur !== v; });
+}
+// Isian di daftar atau dokumen yang disembunyikan cabang jalur tidak ikut disimpan.
+function tersembunyi(el) { return Boolean(el.closest("[data-jalur]")?.hidden); }
 
 function tandaiBerubah() {
   dirty = true;
@@ -195,18 +289,22 @@ function fill(a) {
   set("capaian", a.capaian);
   set("dokumen", a.dokumen);
   set("bukti", a.bukti);
+  isiDaftar(a);
+  terapkanJalur();
 }
 
 function collect() {
   const ambil = (attr, num) => {
     const out = {};
     form.querySelectorAll(`[data-${attr}]`).forEach((el) => {
+      if (tersembunyi(el)) return;
       const v = el.value.trim();
       if (v !== "") out[el.dataset[attr]] = num ? Number(v) : v;
     });
     return out;
   };
-  return { profil: ambil("profil"), jawaban: ambil("jawaban"), capaian: ambil("capaian", true), dokumen: ambil("dokumen"), bukti: ambil("bukti") };
+  return { profil: ambil("profil"), jawaban: ambil("jawaban"), capaian: ambil("capaian", true), dokumen: ambil("dokumen"), bukti: ambil("bukti"),
+    daftar: ambilDaftar() };
 }
 
 function paintStatus() {
