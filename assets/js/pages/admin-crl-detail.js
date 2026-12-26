@@ -125,13 +125,6 @@ function isianZona(ins, a) {
       h("span", { class: "text-sm" }, h("span", { class: "font-semibold", text: `Gate ${d.gate}. ` }), d.nama,
         h("span", { class: "ms-2 text-xs text-muted-foreground-1", text: d.jalur === "padanan" ? "layanan dan sosial humaniora" : "teknologi dan produk" })),
       h("span", { class: "flex items-center gap-3" }, dok[d.kode] === "Ada" ? badge("Ada", "ok") : badge(dok[d.kode] || "Belum diisi", "neutral"), tautan(bukti[d.kode], "Buka dokumen")))));
-    const katsinov = z.kode === "R" && ins.katsinov ? h("div", { class: "space-y-3" },
-      h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: `Kesiapan inovasi Katsinov (diisi bila TRL minimal ${ins.katsinov.syarat_trl})` }),
-      ins.katsinov.aspek.map((as) => h("div", { class: "rounded-2xl border border-line-2 p-4" },
-        h("div", { class: "flex flex-wrap items-center justify-between gap-2" },
-          h("h4", { class: "font-semibold", text: `Aspek ${as.nama.toLowerCase()}` }), tautan(bukti[as.kode])),
-        tabelIndikator("Indikator Katsinov", as.butir.map((b) => ({ ...b, teks: `${b.kode_sumber} (Katsinov ${b.kelompok}). ${b.teks}` })), cap)
-          || h("p", { class: "mt-2 text-sm text-muted-foreground-1", text: "Indikator belum diisi." })))) : null;
     const terisi = [...z.tanya, z.butuh].filter((q) => jaw[q.kode]).length;
     return h("details", {},
       h("summary", {}, h("span", {}, h("span", { class: "block", text: z.nama }), h("span", { class: "block text-sm font-normal text-muted-foreground-1", text: `${z.direktorat}, fokus ${z.fokus}; ${terisi} dari ${z.tanya.length + 1} pertanyaan terjawab` })), icon("chevron-down", "fold-chevron")),
@@ -139,7 +132,6 @@ function isianZona(ins, a) {
         h("div", {}, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Kegiatan, talenta, dasar, dan kebutuhan" }), tanya),
         h("div", { class: "space-y-3" }, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Indikator kesiapan teknis (TRL)" }), trl),
         h("div", { class: "space-y-3" }, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Indikator kesiapan inovasi (IRL)" }), irl),
-        katsinov,
         h("div", {}, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Dokumen gate" }), dokumen)));
   });
   const p = ins.profil_inovasi;

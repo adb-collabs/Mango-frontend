@@ -175,11 +175,8 @@ test("daftar dengan kode undangan langsung membuka formulir Pusat Riset", async 
   assert.equal(await page.locator('[data-bukti="irl.1"]').count(), 1, "bukti IRL per tingkat");
   assert.match(await page.locator("#bag-aturan").textContent(), /Penetapan TRL, IRL, gate, dan CRL/);
   assert.match(await page.locator("#zona-H").textContent(), /Contoh bukti: /, "contoh bukti indikator tampil");
-  assert.match(await page.locator("#zona-R").textContent(), /Kesiapan inovasi Katsinov/);
-  assert.equal(await page.locator("#zona-R [data-capaian^='kat.']").count(), 28, "28 indikator Katsinov");
+  assert.doesNotMatch(await page.locator("#zona-R").textContent(), /Katsinov/, "bagian Katsinov sudah dihapus");
   assert.equal(await page.locator("#bag-profil-inovasi [data-capaian^='pin.'] option").count(), 50, "5 dimensi x (9 tingkat + kosong)");
-  await page.locator("#zona-R [data-capaian^='kat.']").first().scrollIntoViewIfNeeded();
-  await shot(page, "formulir-katsinov");
   await page.locator("#bag-profil-inovasi").scrollIntoViewIfNeeded();
   await shot(page, "formulir-profil");
   await page.locator('[data-capaian="trl.1.u1"]').scrollIntoViewIfNeeded();
@@ -220,12 +217,8 @@ test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap men
   const rapor = await page.locator("#hasil").textContent();
   assert.match(rapor, /Menuju Gate 3 Validasi Lapangan/);
   assert.match(rapor, /Data Pengujian UMKM/);
-  assert.match(rapor, /Kesiapan inovasi Katsinov/);
-  assert.match(rapor, /Belum diukur: memerlukan TRL minimal 7, TRL saat ini 4/);
+  assert.doesNotMatch(rapor, /Katsinov/, "rapor tanpa Katsinov");
   assert.match(rapor, /Profil kesiapan inovasi/);
-  for (const id of ["h-katsinov", "h-profil-inovasi"]) await page.locator(`summary:has(#${id})`).click();
-  await page.locator("#h-katsinov").scrollIntoViewIfNeeded();
-  await shot(page, "rapor-katsinov");
   assert.match(await page.locator("#masukan").textContent(), /belum memberikan masukan/);
   await noLeakyText(page, "rapor");
   await shot(page, "rapor-crl");

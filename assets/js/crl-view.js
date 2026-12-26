@@ -17,7 +17,6 @@ export function kamus(ins) {
     for (const b of r.umum) teks[b.kode] = `IRL ${r.tingkat}: ${b.teks}`;
     for (const b of r.padanan) teks[b.kode] = `IRL ${r.tingkat} (padanan): ${b.teks}`;
   }
-  for (const a of (ins.katsinov ? ins.katsinov.aspek : [])) for (const b of a.butir) teks[b.kode] = `Katsinov ${a.nama.toLowerCase()} ${b.kode_sumber}: ${b.teks}`;
   for (const z of ins.zona) for (const d of z.dokumen) dokumen[d.kode] = `Gate ${d.gate}: ${d.nama}`;
   for (const s of ins.skema) skema[s.kode] = s;
   return { teks, dokumen, skema };
@@ -164,29 +163,6 @@ export function renderKekurangan(ins, hasil) {
       : null));
 }
 
-// ── Katsinov (pelengkap; tidak mengubah CRL) ──
-export function renderKatsinov(ins, hasil) {
-  const k = ins.katsinov, r = hasil.katsinov;
-  if (!k || !r) return null;
-  const nama = Object.fromEntries(k.aspek.map((a) => [a.kode, a.nama]));
-  const baris = (label, rata, tanda) => h("li", { class: "grid items-center gap-x-4 gap-y-1 border-b border-line-2 py-2.5 last:border-0 sm:grid-cols-[minmax(0,1fr)_10rem_auto]" },
-    h("span", { class: "text-sm", text: label }),
-    h("div", { class: "flex items-center gap-2" }, batang(rata, `${label}: rata-rata capaian ${persen(rata)}`),
-      h("span", { class: "w-20 shrink-0 text-xs text-muted-foreground-1", text: persen(rata) })),
-    h("span", { class: "sm:justify-self-end" }, tanda || null));
-  const ringkas = r.diukur
-    ? `Katsinov ${r.tingkat}; aspek terlemah ${(nama[r.aspek_terlemah] || "").toLowerCase()}. Tidak mengubah CRL.`
-    : `Belum diukur: memerlukan TRL minimal ${r.syarat_trl}, TRL saat ini ${hasil.trl}.`;
-  return lipatan("h-katsinov", "Kesiapan inovasi Katsinov", ringkas, h("div", { class: "space-y-4" },
-    r.diukur ? null : h("p", { class: "alert alert-info text-sm", text: `Indikator Katsinov dihitung setelah TRL produk atau kegiatan unggulan mencapai ${r.syarat_trl}.` }),
-    h("div", { class: "card p-5" }, h("h3", { class: "font-semibold", text: "Kelompok tingkat" }),
-      h("ol", { class: "mt-2" }, k.kelompok.map((g, i) => baris(`Kelompok ${g} (Katsinov ${i + 2})`, r.rata_kelompok[i],
-        r.diukur ? (r.tingkat >= i + 2 ? badge("Tercapai", "ok") : badge("Belum", "neutral")) : null)))),
-    h("div", { class: "card p-5" }, h("h3", { class: "font-semibold", text: "Rata-rata per aspek" }),
-      h("ol", { class: "mt-2" }, r.rata_aspek.map((a) => baris(nama[a.kode] || a.kode, a.rata,
-        a.kode === r.aspek_terlemah ? badge("Terlemah", "pending") : null))))));
-}
-
 // ── Profil kesiapan inovasi (pelengkap; tidak mengubah CRL) ──
 export function renderProfilInovasi(ins, hasil) {
   const p = ins.profil_inovasi, r = hasil.profil_inovasi;
@@ -208,14 +184,13 @@ export function renderProfilInovasi(ins, hasil) {
     }))));
 }
 
-// Rapor lengkap: ringkasan, jalur gate, tangga, kekurangan, serta Katsinov dan profil bila ada.
+// Rapor lengkap: ringkasan, jalur gate, tangga, kekurangan, serta profil kesiapan inovasi bila ada.
 export function renderHasil(ins, hasil, dokumen) {
   return h("div", { class: "space-y-4" },
     h("div", { class: "pb-4" }, renderRingkasan(ins, hasil)),
     renderJalurGate(ins, hasil, dokumen),
     renderKekurangan(ins, hasil),
     renderTangga(ins, hasil),
-    renderKatsinov(ins, hasil),
     renderProfilInovasi(ins, hasil),
     h("p", { class: "text-xs text-muted-foreground-1", text: `Dihitung dengan aturan versi ${hasil.versi_aturan}.` }));
 }

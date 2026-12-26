@@ -62,12 +62,11 @@ function daftarIndikator(caption, awalan, butir) {
   return h("div", { class: "mt-4" },
     h("h5", { class: "text-sm font-semibold text-muted-foreground-1", text: caption }),
     h("ol", { class: "mt-2 divide-y divide-line-2 rounded-xl border border-line-2" }, butir.map((b, i) => {
-      const no = b.kode_sumber || `${awalan}${i + 1}`;
+      const no = `${awalan}${i + 1}`;
       const sel = selectEl(pilihanIndikator(b), { class: "select mt-2 w-full", "aria-label": `Pilihan ${no}: ${b.teks}`, data: { capaian: b.kode } });
       return h("li", { class: "p-3" },
         h("p", { class: "text-[15px] leading-6" }, h("span", { class: "me-2 font-semibold", text: no }), b.teks,
-          b.aspek ? h("span", { class: "ms-2 text-xs text-muted-foreground-1", text: `Aspek ${b.aspek.toLowerCase()}` }) : null,
-          b.kelompok ? h("span", { class: "ms-2 text-xs text-muted-foreground-1", text: `Katsinov ${b.kelompok}` }) : null),
+          b.aspek ? h("span", { class: "ms-2 text-xs text-muted-foreground-1", text: `Aspek ${b.aspek.toLowerCase()}` }) : null),
         b.bukti ? h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: `Contoh bukti: ${b.bukti}` }) : null,
         sel);
     })));
@@ -81,20 +80,6 @@ function bagianPetunjuk() {
       h("caption", { class: "sr-only", text: "Arti capaian" }),
       h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Capaian" }), h("th", { scope: "col", text: "Arti" }))),
       h("tbody", {}, ins.arti_capaian.map((a) => h("tr", {}, h("td", { class: "whitespace-nowrap", text: `${a.capaian}%` }), h("td", { text: a.arti })))))), "Arti capaian"));
-}
-
-// Katsinov (zona hilir): satu daftar per aspek, bukti satu per aspek.
-function bagianKatsinov() {
-  const k = ins.katsinov;
-  if (!k) return null;
-  return [
-    h("h3", { class: "mt-8 text-lg font-semibold", text: "Kesiapan inovasi Katsinov" }),
-    h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: `Diisi bila TRL produk atau kegiatan unggulan sudah mencapai ${k.syarat_trl} atau lebih. Label Katsinov pada indikator menunjukkan kelompok tingkatnya.` }),
-    h("div", { class: "mt-3 space-y-4" }, k.aspek.map((a) => h("div", { class: "rounded-2xl border border-line-2 p-4" },
-      h("h4", { class: "font-semibold", text: `Aspek ${a.nama.toLowerCase()}` }),
-      daftarIndikator("Indikator Katsinov", "", a.butir),
-      h("div", { class: "mt-3" }, labeled(`Tautan bukti aspek ${a.nama.toLowerCase()}`, urlInput(a.kode)))))),
-  ];
 }
 
 // Bagian C: profil kesiapan inovasi (lima dimensi KTH), tingkat 1 sampai 9 per dimensi.
@@ -123,7 +108,6 @@ function bagianAturan() {
     tabel("Syarat gate", ["Gate", "TRL", "IRL", "Dokumen"], A.gate),
     h("p", { class: "mt-3 text-[15px] leading-7", text: A.crl }),
     tabel("Tingkat CRL", ["Tingkat", "Arti", "Keterangan"], ins.crl.map((c) => [c.kode, c.arti, c.keterangan])),
-    A.katsinov ? h("p", { class: "mt-3 text-[15px] leading-7", text: A.katsinov }) : null,
     A.profil ? h("p", { class: "mt-3 text-[15px] leading-7", text: A.profil }) : null,
     h("p", { class: "mt-4 text-xs leading-5 text-muted-foreground-1", text: ins.sumber }));
 }
@@ -174,7 +158,6 @@ function build() {
       h("div", { class: "mt-3 space-y-4" }, trl),
       h("h3", { class: "mt-8 text-lg font-semibold", text: "Indikator kesiapan inovasi (IRL)" }),
       h("div", { class: "mt-3 space-y-4" }, irl),
-      z.kode === "R" ? bagianKatsinov() : null,
       h("h3", { class: "mt-8 text-lg font-semibold", text: "Dokumen gate" }),
       h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: "Isi jalur yang sesuai dengan kegiatan Pusat Riset." }),
       h("div", { class: "mt-2" }, dok),
