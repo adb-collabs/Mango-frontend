@@ -28,9 +28,9 @@ npm run make:og      # gambar pratinjau tautan assets/img/og.jpg dari scripts/og
 
 | Halaman | Isi |
 |---|---|
-| `formulir/` | Instrumen per zona hulu, tengah, dan hilir: pertanyaan, indikator TRL dan IRL dengan pilihan jawaban, dokumen gate dua jalur, kebutuhan menuju gate, daftar skema, dan aturan penetapan CRL |
-| `rapor/` | CRL, TRL, IRL, jalur gate, kekurangan menuju gate berikutnya, dan masukan ACC |
-| `admin/crl/`, `admin/crl-detail/` | Rekap CRL semua Pusat Riset, isian lengkap satu Pusat Riset, dan formulir masukan ACC (Dir ACC dan Superadmin) |
+| `formulir/` | Instrumen: identitas, modalitas, TRL-meter, IRL-meter, dan aturan penetapan TRL, IRL, dan CRL |
+| `rapor/` | TRL dan IRL yang diisi, CRL serta TRL dan IRL terverifikasi setelah penetapan ACC, catatan pemeriksaan, dan masukan ACC |
+| `admin/crl/`, `admin/crl-detail/` | Rekap CRL semua Pusat Riset, isian lengkap satu Pusat Riset, formulir penetapan CRL, dan formulir masukan ACC (Dir ACC dan Superadmin) |
 | `admin/dashboard/` | Dasbor; Dir ACC melihat angka formulir dan Pusat Riset saja |
 | `admin/` lainnya | Pengguna dan peran, Pusat Riset, pendaftaran, dan kode undangan (Superadmin) |
 

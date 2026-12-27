@@ -14,7 +14,7 @@ if (auth.requireLogin()) {
     const as = a.asesmen;
     if (!as.hasil) {
       subjudul.textContent = `${a.poksi_nama || "Pusat Riset"}: formulir belum pernah dikirim.`;
-      mount(state, h("p", { class: "alert alert-info" }, "CRL dihitung saat formulir dikirim. ",
+      mount(state, h("p", { class: "alert alert-info" }, "TRL dan IRL dihitung saat formulir dikirim, lalu ACC memeriksa ulang dan menetapkan CRL. ",
         h("a", { href: api.withBase("/formulir/"), class: "link", text: "Buka formulir" })));
     } else {
       subjudul.textContent = `${a.poksi_nama || "Pusat Riset"}, dikirim ${formatDateTime(as.dikirim_at)}.`;
@@ -22,7 +22,10 @@ if (auth.requireLogin()) {
         mount(state, h("p", { class: "alert alert-info" }, "Formulir sedang disunting; rapor ini dari pengiriman terakhir dan diperbarui saat formulir dikirim ulang. ",
           h("a", { href: api.withBase("/formulir/"), class: "link", text: "Lanjutkan formulir" })));
       }
-      mount(document.getElementById("hasil"), renderHasil(i.instrumen, as.hasil, as.dokumen || {}));
+      if (as.penetapan && as.penetapan.dasar_dikirim_at !== as.dikirim_at) {
+        mount(state, h("p", { class: "alert alert-info", text: `CRL di bawah ini ditetapkan ACC berdasarkan pengiriman ${formatDateTime(as.penetapan.dasar_dikirim_at)}. ACC akan meninjau pengiriman terbaru.` }));
+      }
+      mount(document.getElementById("hasil"), renderHasil(i.instrumen, as.hasil, as.penetapan));
       document.getElementById("masukan-box").hidden = false;
       mount(document.getElementById("masukan"), renderMasukan(as.masukan));
     }

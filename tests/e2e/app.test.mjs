@@ -136,23 +136,22 @@ async function buatKode(poksiId) {
   return r.data.kode.code;
 }
 
-// Isian lengkap untuk CRL 2: TRL 1 sampai 4 dan IRL 1 sampai 3 penuh, dokumen Gate 1 dan 2 ada, semua berbukti.
-async function isianCRL2() {
+// Isian lengkap untuk TRL 4 dan IRL 3: TRL 1 sampai 4 dan IRL 1 sampai 3 penuh, berbukti kecuali TRL 4.
+async function isianTRL4() {
   const ins = (await api("/instrumen")).data.instrumen;
   const profil = Object.fromEntries(ins.profil.filter((p) => !p.kolom).map((p) => [p.kode, p.pilihan ? "umum" : "isi " + p.label]));
   const daftar = Object.fromEntries(ins.profil.filter((p) => p.kolom).map((p) => [p.kode, { belum_ada: true, baris: [] }]));
   daftar.program = { belum_ada: false, baris: [{ nama: "Pendampingan UMKM kuliner", sumber: "Hibah internal", mulai: "2025", selesai: "2026" }] };
-  const capaian = {}, bukti = {}, dokumen = {};
+  const capaian = {}, bukti = {};
   for (const t of ins.trl.filter((x) => x.tingkat <= 4)) {
     for (const b of t.umum) capaian[b.kode] = 100;
-    bukti["trl." + t.tingkat] = `https://contoh.id/trl-${t.tingkat}`;
+    if (t.tingkat < 4) bukti["trl." + t.tingkat] = `https://contoh.id/trl-${t.tingkat}`;
   }
   for (const r of ins.irl.filter((x) => x.tingkat <= 3)) {
     for (const b of r.umum) capaian[b.kode] = 100;
     bukti["irl." + r.tingkat] = `https://contoh.id/irl-${r.tingkat}`;
   }
-  for (const k of ["dok.g1.konsep", "dok.g2.mbd", "dok.g2.paten"]) { dokumen[k] = "Ada"; bukti[k] = "https://contoh.id/" + k; }
-  return { profil, daftar, jawaban: { H1: "Riset dasar sudah berjalan" }, capaian, dokumen, bukti };
+  return { profil, daftar, capaian, bukti };
 }
 
 const pengurus = { email: `pengurus-${uid()}@example.test`, password: PASSWORD };
@@ -167,20 +166,24 @@ test("daftar dengan kode undangan langsung membuka formulir Pusat Riset", async 
   const { context, page } = await newPage();
   await registerViaUI(page, { email: pengurus.email, code });
   await page.waitForURL(`**${BASE}/formulir/`);
-  await page.locator("#zona-H").waitFor();
+  await page.locator("#bag-trl").waitFor();
   assert.match(await page.locator("#subjudul").textContent(), new RegExp(poksiA.nama));
-  assert.equal(await page.locator("#zona-H [data-capaian]").count() > 10, true, "indikator zona hulu tampil");
-  assert.match(await page.locator("#zona-H").textContent(), /Padanan layanan dan sosial humaniora/);
+  assert.equal(await page.locator("#bag-trl [data-capaian]").count() > 10, true, "indikator TRL-meter tampil");
+  assert.match(await page.locator("#bag-trl").textContent(), /Padanan layanan dan sosial humaniora/);
   assert.equal(await page.locator('[data-capaian="trl.1.u1"] option').count(), 7, "enam pilihan dan satu pilihan kosong");
   assert.match(await page.locator('[data-capaian="trl.1.u1"] option[value="80"]').textContent(), /^e\. .+\(80%\)$/);
-  assert.equal(await page.locator("#zona-H [data-capaian^='irl.1.']").count() > 4, true, "indikator IRL 1 tampil");
+  assert.equal(await page.locator("#bag-irl [data-capaian^='irl.1.']").count() > 4, true, "indikator IRL 1 tampil");
   assert.equal(await page.locator('[data-bukti="irl.1"]').count(), 1, "bukti IRL per tingkat");
-  assert.match(await page.locator("#bag-aturan").textContent(), /Penetapan TRL, IRL, gate, dan CRL/);
-  assert.match(await page.locator("#zona-H").textContent(), /Contoh bukti: /, "contoh bukti indikator tampil");
-  assert.doesNotMatch(await page.locator("#zona-R").textContent(), /Katsinov/, "bagian Katsinov sudah dihapus");
-  assert.equal(await page.locator("#bag-profil-inovasi [data-capaian^='pin.'] option").count(), 50, "5 dimensi x (9 tingkat + kosong)");
-  await page.locator("#bag-profil-inovasi").scrollIntoViewIfNeeded();
-  await shot(page, "formulir-profil");
+  assert.match(await page.locator("#bag-aturan").textContent(), /Penetapan TRL, IRL, dan CRL.*Afektivitas dan empati-ta’awun/s);
+  assert.match(await page.locator("#bag-trl").textContent(), /Contoh bukti: /, "contoh bukti indikator tampil");
+  assert.doesNotMatch(await page.locator("#bag-irl").textContent(), /Katsinov/, "bagian Katsinov sudah dihapus");
+  assert.equal(await page.locator("[data-jawaban], [data-dokumen], [data-capaian^='pin.']").count(), 0, "pertanyaan zona, dokumen gate, dan profil inovasi sudah dihapus");
+  for (const k of ["program", "produk", "mitra_luar", "poksi_mitra", "prototipe", "komersialisasi"]) {
+    assert.equal(await page.locator(`#bag-modalitas [data-daftar="${k}"]`).count(), 1, `modalitas ${k} tampil`);
+  }
+  assert.equal(await page.locator('#bag-identitas [data-profil="jalur"]').count(), 1, "jalur di identitas");
+  await page.locator('[data-daftar="prototipe"]').scrollIntoViewIfNeeded();
+  await shot(page, "formulir-modalitas");
   await page.locator('[data-capaian="trl.1.u1"]').scrollIntoViewIfNeeded();
   await shot(page, "formulir-trl");
   await page.locator('[data-capaian="irl.1.u1"]').scrollIntoViewIfNeeded();
@@ -190,35 +193,33 @@ test("daftar dengan kode undangan langsung membuka formulir Pusat Riset", async 
   await context.close();
 });
 
-test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap menghasilkan CRL di rapor", async () => {
+test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap menghasilkan TRL dan IRL di rapor", async () => {
   const { context, page } = await authed(pengurus);
   await page.goto(WEB + "/formulir/");
-  await page.locator("#zona-H").waitFor();
+  await page.locator("#bag-trl").waitFor();
   await page.locator('[data-profil="nama_poksi"]').fill("Pusat Riset Uji");
   await page.locator('[data-capaian="trl.1.u1"]').selectOption("100");
-  await page.locator('[data-jawaban="H1"]').fill("Riset dasar sedang berjalan");
   assert.match(await page.locator("#simpan-status").textContent(), /belum disimpan/);
   await page.click("#btn-simpan");
   await until(async () => /Terakhir disimpan/.test(await page.locator("#simpan-status").textContent()), "draf tersimpan");
   await page.reload();
-  await page.locator("#zona-H").waitFor();
+  await page.locator("#bag-trl").waitFor();
   assert.equal(await page.locator('[data-capaian="trl.1.u1"]').inputValue(), "100", "capaian tersimpan");
   assert.equal(await page.locator('[data-profil="nama_poksi"]').inputValue(), "Pusat Riset Uji", "profil tersimpan");
 
-  // Cabang jalur: layanan dan sosial humaniora menyembunyikan daftar dan dokumen teknologi dan produk; isiannya tidak disimpan.
-  assert.equal(await page.locator('#zona-H [data-jalur="umum"]:visible').count() > 0, true, "tanpa jalur semua daftar tampil");
+  // Cabang jalur: layanan dan sosial humaniora menyembunyikan daftar teknologi dan produk; isiannya tidak disimpan.
+  assert.equal(await page.locator('#bag-trl [data-jalur="umum"]:visible').count() > 0, true, "tanpa jalur semua daftar tampil");
   await page.locator('[data-profil="jalur"]').selectOption("padanan");
-  assert.equal(await page.locator('#zona-H [data-jalur="umum"]:visible').count(), 0, "daftar dan dokumen umum tersembunyi");
-  assert.equal(await page.locator('#zona-H [data-jalur="padanan"]:visible').count() > 0, true, "daftar dan dokumen padanan tampil");
+  assert.equal(await page.locator('#form [data-jalur="umum"]:visible').count(), 0, "daftar umum tersembunyi");
+  assert.equal(await page.locator('#bag-irl [data-jalur="padanan"]:visible').count() > 0, true, "daftar padanan tampil");
   assert.equal(await page.locator('[data-capaian="trl.1.u1"]').isVisible(), false, "indikator umum tersembunyi");
-  assert.equal(await page.locator('[data-dokumen="dok.g1.konsep"]').isVisible(), false, "dokumen jalur umum tersembunyi");
   await page.locator('[data-capaian="trl.1.s1"]').selectOption("80");
-  await page.locator("#bag-profil").scrollIntoViewIfNeeded();
+  await page.locator("#bag-identitas").scrollIntoViewIfNeeded();
   await shot(page, "formulir-jalur-padanan");
   await page.click("#btn-simpan");
   await until(async () => /Terakhir disimpan/.test(await page.locator("#simpan-status").textContent()), "draf jalur tersimpan");
   await page.reload();
-  await page.locator("#zona-H").waitFor();
+  await page.locator("#bag-trl").waitFor();
   assert.equal(await page.locator('[data-profil="jalur"]').inputValue(), "padanan", "jalur tersimpan");
   assert.equal(await page.locator('[data-capaian="trl.1.s1"]').inputValue(), "80", "capaian padanan tersimpan");
   assert.equal(await page.locator('[data-capaian="trl.1.u1"]').inputValue(), "", "capaian umum yang tersembunyi tidak disimpan");
@@ -246,7 +247,7 @@ test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap men
   await page.click("#btn-simpan");
   await until(async () => /Terakhir disimpan/.test(await page.locator("#simpan-status").textContent()), "draf baris tersimpan");
   await page.reload();
-  await page.locator("#zona-H").waitFor();
+  await page.locator("#bag-trl").waitFor();
   assert.equal(await program.locator("[data-baris]").count(), 2, "dua baris program tersimpan");
   assert.equal(await program.locator('[data-kolom="nama"]').nth(1).inputValue(), "Pelatihan pencatatan kas");
   assert.equal(await program.locator('[data-kolom="mulai"]').first().inputValue(), "2025");
@@ -266,46 +267,56 @@ test("formulir: simpan draf, kirim yang belum lengkap ditolak, kirim lengkap men
   assert.match(await page.locator("#masalah").textContent(), /Produk atau layanan yang sudah ada belum diisi/);
 
   const s = await login(pengurus.email, pengurus.password);
-  assert.equal((await api("/asesmen/saya", { method: "PUT", token: s.token, body: await isianCRL2() })).status, 200);
+  assert.equal((await api("/asesmen/saya", { method: "PUT", token: s.token, body: await isianTRL4() })).status, 200);
   await page.reload();
-  await page.locator("#zona-H").waitFor();
+  await page.locator("#bag-trl").waitFor();
   await page.click("#btn-kirim");
   await page.waitForURL(`**${BASE}/rapor/`);
-  await page.locator("#hasil").getByText("CRL 2").first().waitFor();
+  await page.locator("#hasil").getByText("Menunggu penetapan").first().waitFor();
   const rapor = await page.locator("#hasil").textContent();
-  assert.match(rapor, /Menuju Gate 3 Validasi Lapangan/);
-  assert.match(rapor, /Data Pengujian UMKM/);
-  assert.doesNotMatch(rapor, /Katsinov/, "rapor tanpa Katsinov");
-  assert.match(rapor, /Bukti belum ada untuk 1 isian/, "jawaban H1 tanpa bukti ditandai");
-  assert.match(rapor, /Jawaban H1\./);
-  assert.match(rapor, /Profil kesiapan inovasi/);
+  assert.match(rapor, /TRL4diisi Pusat Riset, menunggu pemeriksaan ACC/);
+  assert.match(rapor, /IRL3diisi Pusat Riset, menunggu pemeriksaan ACC/);
+  assert.doesNotMatch(rapor, /Gate \d|Katsinov|Profil kesiapan inovasi/, "rapor tanpa gate hitung, Katsinov, dan profil inovasi");
+  assert.match(rapor, /Bukti belum ada untuk 1 isian/, "TRL 4 tanpa bukti ditandai");
+  assert.match(rapor, /TRL 4\./);
   assert.match(await page.locator("#masukan").textContent(), /belum memberikan masukan/);
   await noLeakyText(page, "rapor");
-  await shot(page, "rapor-crl");
+  await shot(page, "rapor-menunggu");
   noIssues();
   await context.close();
 });
 
-test("ACC: rekap CRL, detail, dan masukan yang tampil di rapor Pusat Riset", async () => {
+test("ACC: rekap, penetapan CRL, dan masukan yang tampil di rapor Pusat Riset", async () => {
   const { context, page } = await authed(ADMIN);
   await page.goto(WEB + "/admin/crl/");
   await adminReady(page);
   const baris = page.locator("tr", { hasText: poksiA.nama });
   await baris.waitFor();
-  assert.match(await baris.textContent(), /CRL 2/);
+  assert.match(await baris.textContent(), /Belum ditetapkan/);
   await baris.getByRole("link", { name: poksiA.nama }).click();
   await page.waitForURL(`**${BASE}/admin/crl-detail/**`);
   await adminReady(page);
   assert.match(await page.locator("#content").textContent(), /Bukti belum ada untuk 1 isian/, "penanda bukti tampil di panel ACC");
+  assert.equal(await page.locator("#p-trl").inputValue(), "4", "TRL terverifikasi bawaan dari isian Pusat Riset");
+  await page.locator("#p-trl").selectOption("3");
+  await page.locator("#p-catatan").fill("Bukti TRL 4 belum menunjukkan uji laboratorium.");
+  await page.locator("#p-dim-kesediaan").fill("Bersedia berbagi alat uji dengan Pusat Riset lain.");
+  await page.locator("#p-crl").selectOption("1");
+  await page.getByRole("button", { name: "Simpan penetapan" }).click();
+  await until(async () => /Terakhir ditetapkan oleh/.test(await page.locator("#content").textContent()), "penetapan tersimpan");
+  assert.match(await page.locator("#utama").textContent(), /CRL 1.*TRL terverifikasi3diisi Pusat Riset: 4/s);
+  assert.match(await page.locator("#utama").textContent(), /Bersedia berbagi alat uji/, "pertimbangan dimensi tampil di panel ACC");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "admin-penetapan");
   await page.locator("#m-kekuatan").fill("Dasar riset hulu kokoh");
   await page.locator("#m-kematangan").selectOption("Berkembang");
   await page.getByRole("button", { name: "Simpan masukan" }).click();
   await until(async () => /Terakhir disimpan oleh/.test(await page.locator("#content").textContent()), "masukan tersimpan");
   await shot(page, "admin-crl-detail");
-  await page.locator("summary", { hasText: "Zona hulu" }).click();
+  await page.locator("summary", { hasText: "IRL-meter" }).click();
   await page.getByText("IRL 1. Gagasan dan peluang inovasi teridentifikasi", { exact: false }).first().scrollIntoViewIfNeeded();
   await shot(page, "admin-isian-irl");
-  await page.locator("summary", { hasText: "Profil Pusat Riset" }).click();
+  await page.locator("summary", { hasText: "Identitas dan modalitas Pusat Riset" }).click();
   const tabelProgram = page.locator("table", { has: page.locator("caption", { hasText: "Program yang sedang berjalan" }) });
   assert.match(await tabelProgram.textContent(), /Pendampingan UMKM kuliner.*Hibah internal.*2025.*2026/, "baris program tampil di panel ACC");
   assert.match(await page.locator("#h-profil").locator("xpath=ancestor::details").textContent(), /Belum ada/, "butir Belum ada tampil");
@@ -318,6 +329,12 @@ test("ACC: rekap CRL, detail, dan masukan yang tampil di rapor Pusat Riset", asy
   await p.page.goto(WEB + "/rapor/");
   await p.page.locator("#masukan").getByText("Dasar riset hulu kokoh").waitFor();
   assert.match(await p.page.locator("#masukan").textContent(), /Berkembang/);
+  const raporPR = await p.page.locator("#hasil").textContent();
+  assert.match(raporPR, /CRL 1.*Lolos Gate 1 Ideasi/s, "CRL yang ditetapkan tampil di rapor");
+  assert.match(raporPR, /TRL terverifikasi3diisi Pusat Riset: 4/);
+  assert.match(raporPR, /Bukti TRL 4 belum menunjukkan uji laboratorium/, "catatan pemeriksaan tampil");
+  assert.doesNotMatch(raporPR, /Bersedia berbagi alat uji/, "pertimbangan dimensi tidak tampil bagi Pusat Riset");
+  await shot(p.page, "rapor-penetapan");
   noIssues();
   await p.context.close();
 });
@@ -354,6 +371,7 @@ test("Superadmin mengangkat Dir ACC; Dir ACC hanya membuka rekap CRL, detail, ma
   await page.waitForURL(`**${BASE}/admin/crl-detail/**`);
   await adminReady(page);
   await page.getByRole("button", { name: "Simpan masukan" }).waitFor();
+  await page.getByRole("button", { name: "Simpan penetapan" }).waitFor();
 
   await page.goto(WEB + "/admin/users/");
   await page.waitForURL(`**${BASE}/admin/crl/`);
@@ -388,7 +406,7 @@ test("daftar tanpa kode menunggu ACC; ACC menautkan lewat dialog lalu formulir t
 
   const u = await authed(nunggu);
   await u.page.goto(WEB + "/formulir/");
-  await u.page.locator("#zona-H").waitFor();
+  await u.page.locator("#bag-trl").waitFor();
   assert.match(await u.page.locator("#subjudul").textContent(), new RegExp(poksiA.nama));
   noIssues();
   await u.context.close();
@@ -443,7 +461,7 @@ for (const scheme of ["light", "dark"]) {
       const { context, page } = who ? await authed(who, { colorScheme: scheme }) : await newPage({ colorScheme: scheme });
       await page.goto(WEB + path);
       await page.waitForLoadState("networkidle");
-      if (path === "/formulir/") await page.locator("#zona-H").waitFor();
+      if (path === "/formulir/") await page.locator("#bag-trl").waitFor();
       await periksa(page, path);
       await context.close();
     }

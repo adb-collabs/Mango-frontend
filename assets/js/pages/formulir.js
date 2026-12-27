@@ -3,9 +3,10 @@ import * as api from "../api.js";
 import * as auth from "../auth.js";
 import { badge, formatDateTime, h, icon, mount, scrollRegion, setBusy, showFormError, toast } from "../ui.js";
 
-// Instrumen Penilaian CRL Pusat Riset. Struktur pertanyaan, indikator beserta pilihannya, dan dokumen berasal dari
-// GET /instrumen, sehingga formulir ini selalu sama dengan instrumen dokumen. Isian disimpan sebagai draf (PUT /asesmen/saya); CRL dihitung
-// di backend saat formulir dikirim (POST /asesmen/saya/kirim).
+// Instrumen Penilaian CRL Pusat Riset. Butir identitas dan modalitas serta indikator TRL dan IRL beserta pilihannya
+// berasal dari GET /instrumen, sehingga formulir ini selalu sama dengan instrumen dokumen. Isian disimpan sebagai draf
+// (PUT /asesmen/saya); TRL dan IRL self-declare dihitung di backend saat formulir dikirim (POST /asesmen/saya/kirim),
+// lalu ACC memeriksa ulang dan menetapkan CRL.
 const form = document.getElementById("form");
 const state = document.getElementById("state");
 const subjudul = document.getElementById("subjudul");
@@ -23,7 +24,6 @@ const uid = (p) => `${p}-${++seq}`;
 
 // Pilihan satu indikator: nilai yang disimpan adalah capaian (persen) dari pilihan itu.
 const pilihanIndikator = (b) => [["", "Belum dipilih"], ...b.pilihan.map((p) => [String(p.capaian), `${p.huruf}. ${p.teks} (${p.capaian}%)`])];
-const JALUR = { umum: "Teknologi dan produk", padanan: "Layanan dan sosial humaniora" };
 const urlInput = (kunci) => h("input", { type: "url", class: "input", inputmode: "url", placeholder: "https://...", autocomplete: "off", data: { bukti: kunci } });
 
 if (auth.requireLogin()) {
@@ -31,7 +31,7 @@ if (auth.requireLogin()) {
     const [i, a] = await Promise.all([api.get("/instrumen"), api.get("/asesmen/saya")]);
     ins = i.instrumen;
     asesmen = a.asesmen;
-    subjudul.textContent = `${a.poksi_nama || "Pusat Riset"}. Isi semua yang sudah dijalankan, mulai dari zona hulu; tulis "belum ada" pada yang memang belum ada.`;
+    subjudul.textContent = `${a.poksi_nama || "Pusat Riset"}. Isi identitas, modalitas, TRL-meter, dan IRL-meter sesuai keadaan Pusat Riset saat ini.`;
     build();
     fill(asesmen);
     paintStatus();
@@ -60,7 +60,7 @@ function kartu(id, judul, ...isi) {
 // Satu daftar indikator: setiap indikator memuat teksnya, aspek (IRL), dan pilihan jawaban.
 function daftarIndikator(caption, awalan, butir, jalur) {
   return h("div", { class: "mt-4", data: { jalur } },
-    h("h5", { class: "text-sm font-semibold text-muted-foreground-1", text: caption }),
+    h("h4", { class: "text-sm font-semibold text-muted-foreground-1", text: caption }),
     h("ol", { class: "mt-2 divide-y divide-line-2 rounded-xl border border-line-2" }, butir.map((b, i) => {
       const no = `${awalan}${i + 1}`;
       const sel = selectEl(pilihanIndikator(b), { class: "select mt-2 w-full", "aria-label": `Pilihan ${no}: ${b.teks}`, data: { capaian: b.kode } });
@@ -82,33 +82,22 @@ function bagianPetunjuk() {
       h("tbody", {}, ins.arti_capaian.map((a) => h("tr", {}, h("td", { class: "whitespace-nowrap", text: `${a.capaian}%` }), h("td", { text: a.arti })))))), "Arti capaian"));
 }
 
-// Bagian C: profil kesiapan inovasi (lima dimensi KTH), tingkat 1 sampai 9 per dimensi.
-function bagianProfilInovasi() {
-  const p = ins.profil_inovasi;
-  if (!p) return null;
-  return kartu("bag-profil-inovasi", "Bagian C. Profil kesiapan inovasi",
-    h("p", { class: "mt-1 text-[15px] text-muted-foreground-1", text: "Diisi untuk produk atau kegiatan unggulan. Pilih satu tingkat yang paling sesuai dengan keadaan saat ini pada setiap dimensi." }),
-    h("div", { class: "mt-4 space-y-4" }, p.dimensi.map((d) => h("div", { class: "rounded-2xl border border-line-2 p-4" },
-      h("h4", { class: "font-semibold", text: d.nama }),
-      selectEl([["", "Belum dipilih"], ...d.pilihan.map((x) => [String(x.capaian), `${x.huruf}. ${x.teks}`])],
-        { class: "select mt-2 w-full", "aria-label": `Tingkat ${d.nama}`, data: { capaian: d.kode } }),
-      h("div", { class: "mt-3" }, labeled(`Tautan bukti ${d.nama}`, urlInput(d.kode)))))));
-}
-
 function bagianAturan() {
   const A = ins.aturan;
   const tabel = (judul, kolom, baris) => scrollRegion(h("div", { class: "mt-3 overflow-x-auto" }, h("table", { class: "tbl w-full" },
     h("caption", { class: "sr-only", text: judul }),
     h("thead", {}, h("tr", {}, kolom.map((c) => h("th", { scope: "col", text: c })))),
     h("tbody", {}, baris.map((r) => h("tr", {}, r.map((c) => h("td", { class: "align-top", text: c }))))))), judul);
-  return kartu("bag-aturan", `Bagian ${ins.profil_inovasi ? "D" : "C"}. ${A.judul}`,
+  return kartu("bag-aturan", `Bagian E. ${A.judul}`,
+    h("h3", { class: "mt-4 text-lg font-semibold", text: "Tingkat TRL dan IRL" }),
     h("p", { class: "mt-2 text-[15px] leading-7", text: A.pengantar }),
     tabel("Tingkat tercapai", ["Tingkat TRL atau IRL", "Tercapai bila"], A.tingkat),
     h("p", { class: "mt-3 text-[15px] leading-7", text: A.tingkat_penutup }),
-    tabel("Syarat gate", ["Gate", "TRL", "IRL", "Dokumen"], A.gate),
-    h("p", { class: "mt-3 text-[15px] leading-7", text: A.crl }),
-    tabel("Tingkat CRL", ["Tingkat", "Arti", "Keterangan"], ins.crl.map((c) => [c.kode, c.arti, c.keterangan])),
-    A.profil ? h("p", { class: "mt-3 text-[15px] leading-7", text: A.profil }) : null,
+    h("h3", { class: "mt-6 text-lg font-semibold", text: "Penetapan CRL oleh ACC" }),
+    h("p", { class: "mt-2 text-[15px] leading-7", text: A.penetapan }),
+    tabel("Empat dimensi kesiapan kolaborasi", ["Dimensi", "Arti", "Sumber pertimbangan"], ins.dimensi.map((d) => [d.nama, d.arti, d.sumber])),
+    tabel("Tingkat CRL", ["Tingkat", "Arti", "Keterangan", "Acuan TRL dan IRL"], ins.crl.map((c) => [c.kode, c.arti, c.keterangan, c.acuan])),
+    h("p", { class: "mt-3 text-[15px] leading-7", text: A.penutup }),
     h("p", { class: "mt-4 text-xs leading-5 text-muted-foreground-1", text: ins.sumber }));
 }
 
@@ -193,84 +182,52 @@ function ambilDaftar() {
 
 function build() {
   const nav = h("nav", { "aria-label": "Bagian formulir", class: "flex flex-wrap gap-2" },
-    [["bag-petunjuk", "Petunjuk"], ["bag-profil", "Profil"], ...ins.zona.map((z) => ["zona-" + z.kode, z.nama]), ["bag-skema", "Daftar skema"], ...(ins.profil_inovasi ? [["bag-profil-inovasi", "Profil inovasi"]] : []), ["bag-aturan", "Penetapan CRL"]]
+    [["bag-petunjuk", "Petunjuk"], ["bag-identitas", "Identitas"], ["bag-modalitas", "Modalitas"], ["bag-trl", "TRL-meter"], ["bag-irl", "IRL-meter"], ["bag-aturan", "Penetapan CRL"]]
       .map(([id, t]) => h("a", { href: "#" + id, class: "chip chip-neutral", text: t })));
 
-  const profil = kartu("bag-profil", "Bagian A. Profil Pusat Riset",
-    h("div", { class: "mt-4 grid gap-4 sm:grid-cols-2" },
-      ins.profil.map((p) => p.kolom
-        ? daftarProfil(p)
-        : p.pilihan
-          ? labeled(p.label, selectEl([["", "Belum dipilih"], ...p.pilihan.map((x) => [x.nilai, x.teks])], { data: { profil: p.kode } }), p.keterangan)
-          : labeled(p.label, h("input", { type: "text", class: "input", autocomplete: "off", data: { profil: p.kode } }), p.keterangan))));
+  const butirProfil = (p) => p.kolom
+    ? daftarProfil(p)
+    : p.pilihan
+      ? labeled(p.label, selectEl([["", "Belum dipilih"], ...p.pilihan.map((x) => [x.nilai, x.teks])], { data: { profil: p.kode } }), p.keterangan)
+      : labeled(p.label, h("input", { type: "text", class: "input", autocomplete: "off", data: { profil: p.kode } }), p.keterangan);
+  const kelompok = (k) => h("div", { class: "mt-4 grid gap-4 sm:grid-cols-2" }, ins.profil.filter((p) => p.kelompok === k).map(butirProfil));
+  const identitas = kartu("bag-identitas", "Bagian A. Identitas Pusat Riset", kelompok("identitas"));
+  const modalitas = kartu("bag-modalitas", "Bagian B. Modalitas Pusat Riset",
+    h("p", { class: "mt-1 text-[15px] text-muted-foreground-1", text: "Tulis setiap program, produk atau layanan, mitra, fasilitas, dan potensi komersialisasi yang dimiliki. Centang Belum ada pada yang memang belum ada." }),
+    kelompok("modalitas"));
 
-  const zona = ins.zona.map((z) => {
-    const gate = z.gate.map((n) => ins.gate.find((g) => g.no === n));
-    const syarat = gate.map((g) => `Gate ${g.no} ${g.nama}: TRL ≥ ${g.trl}, IRL ≥ ${g.irl}`).join("; ");
-    const tanya = z.tanya.map((q) => h("div", { class: "space-y-2" },
-      labeled(`${q.kode}. ${q.teks}`, h("textarea", { class: "input min-h-24", rows: "3", data: { jawaban: q.kode } })),
-      labeled(`Tautan bukti ${q.kode}`, urlInput(q.kode))));
-    const trl = z.trl.map((n) => {
-      const t = ins.trl.find((x) => x.tingkat === n);
-      return h("div", { class: "rounded-2xl border border-line-2 p-4" },
-        h("h4", { class: "font-semibold", text: `TRL ${t.tingkat}. ${t.nama}` }),
-        h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: `Padanan layanan dan sosial humaniora: ${t.nama_padanan}. Diisi untuk ${t.lingkup === "seluruh" ? "seluruh produk atau kegiatan Pusat Riset" : "produk atau kegiatan unggulan"}. Isi daftar yang sesuai dengan kegiatan Pusat Riset.` }),
-        daftarIndikator("Indikator teknologi dan produk", `${t.tingkat}.`, t.umum, "umum"),
-        daftarIndikator("Padanan layanan dan sosial humaniora", `${t.tingkat}.S`, t.padanan, "padanan"),
-        h("div", { class: "mt-3" }, labeled(`Tautan bukti TRL ${t.tingkat}`, urlInput("trl." + t.tingkat))));
-    });
-    const irl = z.irl.map((n) => {
-      const r = ins.irl.find((x) => x.tingkat === n);
-      return h("div", { class: "rounded-2xl border border-line-2 p-4" },
-        h("h4", { class: "font-semibold", text: `IRL ${r.tingkat}. ${r.nama} (${r.nama_en})` }),
-        h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: "Isi daftar yang sesuai dengan kegiatan Pusat Riset." }),
-        daftarIndikator("Indikator teknologi dan produk", `I${r.tingkat}.`, r.umum, "umum"),
-        daftarIndikator("Padanan layanan dan sosial humaniora", `I${r.tingkat}.S`, r.padanan, "padanan"),
-        h("div", { class: "mt-3" }, labeled(`Tautan bukti IRL ${r.tingkat}`, urlInput("irl." + r.tingkat))));
-    });
-    const dok = z.dokumen.map((d) => h("div", { class: "grid gap-3 border-b border-line-2 py-3 last:border-0 sm:grid-cols-[2fr_1fr_2fr]", data: { jalur: d.jalur } },
-      h("p", { class: "text-[15px] leading-6" }, h("span", { class: "font-semibold", text: `Gate ${d.gate}. ` }), d.nama,
-        h("span", { class: "block text-xs text-muted-foreground-1", text: `Jalur ${JALUR[d.jalur].toLowerCase()}` })),
-      labeled("Status", selectEl([["", "Belum diisi"], ["Ada", "Ada"], ["Belum", "Belum"]], { data: { dokumen: d.kode } })),
-      labeled("Tautan dokumen", urlInput(d.kode))));
-    return kartu("zona-" + z.kode, `${z.nama.replace(/^Zona/, "Zona")}`,
-      h("p", { class: "mt-1 text-[15px] text-muted-foreground-1", text: `${z.direktorat}, fokus ${z.fokus}. ${syarat}.` }),
-      h("h3", { class: "mt-6 text-lg font-semibold", text: "Kegiatan, talenta, dan dasar" }),
-      h("div", { class: "mt-3 space-y-5" }, tanya),
-      h("h3", { class: "mt-8 text-lg font-semibold", text: "Indikator kesiapan teknis (TRL)" }),
-      h("div", { class: "mt-3 space-y-4" }, trl),
-      h("h3", { class: "mt-8 text-lg font-semibold", text: "Indikator kesiapan inovasi (IRL)" }),
-      h("div", { class: "mt-3 space-y-4" }, irl),
-      h("h3", { class: "mt-8 text-lg font-semibold", text: "Dokumen gate" }),
-      h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: "Isi jalur yang sesuai dengan kegiatan Pusat Riset." }),
-      h("div", { class: "mt-2" }, dok),
-      h("h3", { class: "mt-8 text-lg font-semibold", text: z.judul_butuh }),
-      h("div", { class: "mt-3" }, labeled(`${z.butuh.kode}. ${z.butuh.teks}`, h("textarea", { class: "input min-h-24", rows: "3", data: { jawaban: z.butuh.kode } }))));
-  });
+  const trl = kartu("bag-trl", "Bagian C. TRL-meter",
+    h("p", { class: "mt-1 text-[15px] text-muted-foreground-1", text: "Indikator kesiapan teknis. Isi daftar yang sesuai dengan kegiatan Pusat Riset." }),
+    h("div", { class: "mt-4 space-y-4" }, ins.trl.map((t) => h("div", { class: "rounded-2xl border border-line-2 p-4" },
+      h("h3", { class: "font-semibold", text: `TRL ${t.tingkat}. ${t.nama}` }),
+      h("p", { class: "mt-1 text-sm text-muted-foreground-1", text: `Padanan layanan dan sosial humaniora: ${t.nama_padanan}. Diisi untuk ${t.lingkup === "seluruh" ? "seluruh produk atau kegiatan Pusat Riset" : "produk atau kegiatan unggulan"}.` }),
+      daftarIndikator("Indikator teknologi dan produk", `${t.tingkat}.`, t.umum, "umum"),
+      daftarIndikator("Padanan layanan dan sosial humaniora", `${t.tingkat}.S`, t.padanan, "padanan"),
+      h("div", { class: "mt-3" }, labeled(`Tautan bukti TRL ${t.tingkat}`, urlInput("trl." + t.tingkat)))))));
 
-  const skema = kartu("bag-skema", "Daftar skema kolaborasi",
-    h("p", { class: "mt-1 text-[15px] text-muted-foreground-1", text: `Untuk menjawab ${ins.zona.map((z) => z.butuh.kode).join(", ").replace(/, ([^,]*)$/, ", dan $1")}.` }),
-    scrollRegion(h("div", { class: "mt-4 overflow-x-auto" }, h("table", { class: "tbl w-full" },
-      h("caption", { class: "sr-only", text: "Daftar skema kolaborasi" }),
-      h("thead", {}, h("tr", {}, ["Kode", "Zona", "Skema", "Profil target", "Modalitas", "Target luaran"].map((c) => h("th", { scope: "col", text: c })))),
-      h("tbody", {}, ins.skema.map((s) => h("tr", {}, [s.kode, s.zona, s.nama, s.profil_target, s.modalitas, s.target_luaran].map((c) => h("td", { class: "align-top", text: c }))))))), "Daftar skema kolaborasi"));
+  const irl = kartu("bag-irl", "Bagian D. IRL-meter",
+    h("p", { class: "mt-1 text-[15px] text-muted-foreground-1", text: "Indikator kesiapan inovasi. Isi daftar yang sesuai dengan kegiatan Pusat Riset." }),
+    h("div", { class: "mt-4 space-y-4" }, ins.irl.map((r) => h("div", { class: "rounded-2xl border border-line-2 p-4" },
+      h("h3", { class: "font-semibold", text: `IRL ${r.tingkat}. ${r.nama} (${r.nama_en})` }),
+      daftarIndikator("Indikator teknologi dan produk", `I${r.tingkat}.`, r.umum, "umum"),
+      daftarIndikator("Padanan layanan dan sosial humaniora", `I${r.tingkat}.S`, r.padanan, "padanan"),
+      h("div", { class: "mt-3" }, labeled(`Tautan bukti IRL ${r.tingkat}`, urlInput("irl." + r.tingkat)))))));
 
-  // Daftar skema diletakkan setelah zona hulu, tempat pertama kali dirujuk (H4).
-  mount(form, h("div", { id: "masalah", role: "alert", class: "alert alert-error hidden" }), nav, bagianPetunjuk(), profil,
-    zona[0], skema, ...zona.slice(1), bagianProfilInovasi(), bagianAturan());
+  mount(form, h("div", { id: "masalah", role: "alert", class: "alert alert-error hidden" }), nav, bagianPetunjuk(), identitas, modalitas,
+    trl, irl, bagianAturan());
   form.addEventListener("input", tandaiBerubah);
   form.addEventListener("change", tandaiBerubah);
   form.querySelector('[data-profil="jalur"]')?.addEventListener("change", terapkanJalur);
 }
 
 // Cabang formulir menurut jalur kegiatan Pusat Riset: jalur teknologi dan produk atau layanan dan sosial humaniora
-// menyembunyikan daftar indikator dan dokumen gate jalur lain; kosong atau "keduanya" menampilkan semuanya.
+// menyembunyikan daftar indikator jalur lain; kosong atau "keduanya" menampilkan semuanya.
 function terapkanJalur() {
   const v = form.querySelector('[data-profil="jalur"]')?.value;
   const satu = v === "umum" || v === "padanan";
   form.querySelectorAll("[data-jalur]").forEach((el) => { el.hidden = satu && el.dataset.jalur !== v; });
 }
-// Isian di daftar atau dokumen yang disembunyikan cabang jalur tidak ikut disimpan.
+// Isian di daftar yang disembunyikan cabang jalur tidak ikut disimpan.
 function tersembunyi(el) { return Boolean(el.closest("[data-jalur]")?.hidden); }
 
 function tandaiBerubah() {
@@ -285,9 +242,7 @@ function fill(a) {
     el.value = v == null ? "" : String(v);
   });
   set("profil", a.profil);
-  set("jawaban", a.jawaban);
   set("capaian", a.capaian);
-  set("dokumen", a.dokumen);
   set("bukti", a.bukti);
   isiDaftar(a);
   terapkanJalur();
@@ -303,8 +258,7 @@ function collect() {
     });
     return out;
   };
-  return { profil: ambil("profil"), jawaban: ambil("jawaban"), capaian: ambil("capaian", true), dokumen: ambil("dokumen"), bukti: ambil("bukti"),
-    daftar: ambilDaftar() };
+  return { profil: ambil("profil"), capaian: ambil("capaian", true), bukti: ambil("bukti"), daftar: ambilDaftar() };
 }
 
 function paintStatus() {
@@ -312,7 +266,8 @@ function paintStatus() {
   const waktu = asesmen.updated_at ? `Terakhir disimpan ${formatDateTime(asesmen.updated_at)}.` : "";
   mount(state, h("div", { class: "flex flex-wrap items-center gap-3" },
     terkirim ? badge("Terkirim", "ok") : badge("Draf", "pending"),
-    asesmen.hasil ? h("a", { href: api.withBase("/rapor/"), class: "link text-sm", text: `CRL terakhir: ${asesmen.hasil.kode_crl}` }) : null,
+    asesmen.hasil ? h("a", { href: api.withBase("/rapor/"), class: "link text-sm",
+      text: asesmen.penetapan ? `${asesmen.penetapan.kode_crl} ditetapkan ACC` : `TRL ${asesmen.hasil.trl} dan IRL ${asesmen.hasil.irl}, menunggu penetapan ACC` }) : null,
     h("span", { class: "text-sm text-muted-foreground-1", text: terkirim ? "Menyunting formulir mengembalikan status ke draf sampai dikirim ulang." : "" })));
   simpanStatus.textContent = waktu;
 }

@@ -1,7 +1,7 @@
 import "../common.js";
 import * as api from "../api.js";
 import { badge, formatDateTime, h, icon, mount, scrollRegion, setBusy, showFormError, toast } from "../ui.js";
-import { lipatan, renderHasil, renderMasukan } from "../crl-view.js";
+import { lipatan, renderHasil, renderMasukan, renderPenetapan } from "../crl-view.js";
 import { BTN_PRIMARY, CARD, errorState, field, loadingState, orDash, select, startAdmin } from "../admin/kit.js";
 
 // Semua yang dipakai render dideklarasikan sebelum await tingkat modul (render dipanggil di dalamnya).
@@ -39,27 +39,35 @@ function render(ins, a, nama) {
     p.unggulan ? h("span", { "aria-hidden": "true", text: "·" }) : null,
     p.unggulan ? h("span", { text: `Unggulan: ${p.unggulan}` }) : null);
 
+  const usang = a.penetapan && a.dikirim_at && a.penetapan.dasar_dikirim_at !== a.dikirim_at;
   mount(utama,
     a.hasil
-      ? renderHasil(ins, a.hasil, a.dokumen || {})
-      : h("p", { class: "alert alert-info", text: "Formulir belum dikirim, sehingga CRL belum dihitung. Isian sementara dapat dilihat di bawah." }),
+      ? renderHasil(ins, a.hasil, a.penetapan)
+      : h("p", { class: "alert alert-info", text: "Formulir belum dikirim, sehingga TRL dan IRL belum dihitung. Isian sementara dapat dilihat di bawah." }),
     a.status !== "terkirim" && a.hasil
       ? h("p", { class: "alert alert-info", text: "Pusat Riset sedang menyunting formulir; hasil di atas dari pengiriman terakhir." })
       : null,
+    usang
+      ? h("p", { class: "alert alert-info", text: `Pusat Riset mengirim ulang formulir setelah penetapan. Penetapan di atas berdasarkan pengiriman ${formatDateTime(a.penetapan.dasar_dikirim_at)}; tinjau dan simpan ulang penetapan.` })
+      : null,
     profilPoksi(ins, a),
-    isianZona(ins, a));
+    isianIndikator(ins, a));
 
+  const tertutup = (teks, isi) => h("div", { class: `${CARD} p-5` }, isi, h("p", { class: "mt-3 text-sm text-muted-foreground-1", text: teks }));
   mount(samping, h("div", { class: "space-y-4 xl:sticky xl:top-20" },
-    h("h2", { class: "font-display text-2xl font-semibold tracking-tight", text: "Masukan ACC" }),
+    h("h2", { class: "font-display text-2xl font-semibold tracking-tight", text: "Penetapan CRL" }),
+    a.status === "terkirim"
+      ? formPenetapan(ins, a)
+      : tertutup("Penetapan dapat disimpan setelah formulir dikirim.", a.penetapan ? renderPenetapan(ins, a.penetapan) : null),
+    h("h2", { class: "pt-4 font-display text-2xl font-semibold tracking-tight", text: "Masukan ACC" }),
     a.status === "terkirim"
       ? formMasukan(a)
-      : h("div", { class: `${CARD} p-5` }, renderMasukan(a.masukan),
-        h("p", { class: "mt-3 text-sm text-muted-foreground-1", text: "Masukan dapat ditulis setelah formulir dikirim." }))));
+      : tertutup("Masukan dapat ditulis setelah formulir dikirim.", renderMasukan(a.masukan))));
 }
 
 function profilPoksi(ins, a) {
   const p = a.profil || {};
-  return lipatan("h-profil", "Profil Pusat Riset", [p.ketua && `Ketua ${p.ketua}`, (p.s2 || p.s3) && `${p.s2 || 0} anggota S2, ${p.s3 || 0} anggota S3`, p.kepakaran].filter(Boolean).join("; ") || "Belum diisi",
+  return lipatan("h-profil", "Identitas dan modalitas Pusat Riset", [p.ketua && `Ketua ${p.ketua}`, (p.s2 || p.s3) && `${p.s2 || 0} anggota S2, ${p.s3 || 0} anggota S3`, p.kepakaran].filter(Boolean).join("; ") || "Belum diisi",
     h("div", { class: `${CARD} p-5` },
       h("dl", { class: "grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3" }, ins.profil.filter((x) => !x.kolom).map((x) => h("div", { class: "min-w-0" },
         h("dt", { class: "text-xs font-semibold text-muted-foreground-1", text: x.label }),
@@ -101,73 +109,84 @@ function tabelIndikator(judul, butir, cap) {
           h("span", { class: "w-12 shrink-0 text-xs", text: `${cap[b.kode]}%` })))))))), judul);
 }
 
-function isianZona(ins, a) {
-  const bukti = a.bukti || {}, cap = a.capaian || {}, jaw = a.jawaban || {}, dok = a.dokumen || {};
-  const zona = ins.zona.map((z, zi) => {
-    const tanya = [...z.tanya, z.butuh].map((q) => h("div", { class: "border-b border-line-2 py-3 last:border-0" },
-      h("p", { class: "text-sm font-semibold", text: `${q.kode}. ${q.teks}` }),
-      h("p", { class: "mt-1 whitespace-pre-line text-[15px] leading-7", text: orDash(jaw[q.kode]) }),
-      bukti[q.kode] ? h("p", { class: "mt-1" }, tautan(bukti[q.kode])) : null));
-    const trl = z.trl.map((n) => {
-      const t = ins.trl.find((x) => x.tingkat === n);
-      const umum = tabelIndikator("Indikator teknologi dan produk", t.umum, cap);
-      const padanan = tabelIndikator("Padanan layanan dan sosial humaniora", t.padanan, cap);
-      const rata = a.hasil ? a.hasil.rata_trl[n] : null;
-      return h("div", { class: "rounded-2xl border border-line-2 p-4" },
-        h("div", { class: "flex flex-wrap items-center justify-between gap-2" },
-          h("h4", { class: "font-semibold", text: `TRL ${n}. ${t.nama}` }),
-          h("div", { class: "flex items-center gap-3" },
-            rata != null ? h("span", { class: "text-sm text-muted-foreground-1", text: `rata-rata ${Math.round(rata)} persen` }) : null,
-            tautan(bukti["trl." + n]))),
-        umum || padanan ? [umum, padanan] : h("p", { class: "mt-2 text-sm text-muted-foreground-1", text: "Indikator belum diisi." }));
-    });
-    const irl = z.irl.map((n) => {
-      const r = ins.irl.find((x) => x.tingkat === n);
-      const umum = tabelIndikator("Indikator teknologi dan produk", r.umum, cap);
-      const padanan = tabelIndikator("Padanan layanan dan sosial humaniora", r.padanan, cap);
-      const rata = a.hasil && a.hasil.rata_irl ? a.hasil.rata_irl[n] : null;
-      return h("div", { class: "rounded-2xl border border-line-2 p-4" },
-        h("div", { class: "flex flex-wrap items-center justify-between gap-2" },
-          h("h4", { class: "font-semibold", text: `IRL ${n}. ${r.nama} (${r.nama_en})` }),
-          h("div", { class: "flex items-center gap-3" },
-            rata != null ? h("span", { class: "text-sm text-muted-foreground-1", text: `rata-rata ${Math.round(rata)} persen` }) : null,
-            tautan(bukti["irl." + n]))),
-        umum || padanan ? [umum, padanan] : h("p", { class: "mt-2 text-sm text-muted-foreground-1", text: "Indikator belum diisi." }));
-    });
-    const dokumen = h("ul", { class: "divide-y divide-line-2" }, z.dokumen.map((d) => h("li", { class: "flex flex-wrap items-center justify-between gap-3 py-2.5" },
-      h("span", { class: "text-sm" }, h("span", { class: "font-semibold", text: `Gate ${d.gate}. ` }), d.nama,
-        h("span", { class: "ms-2 text-xs text-muted-foreground-1", text: d.jalur === "padanan" ? "layanan dan sosial humaniora" : "teknologi dan produk" })),
-      h("span", { class: "flex items-center gap-3" }, dok[d.kode] === "Ada" ? badge("Ada", "ok") : badge(dok[d.kode] || "Belum diisi", "neutral"), tautan(bukti[d.kode], "Buka dokumen")))));
-    const terisi = [...z.tanya, z.butuh].filter((q) => jaw[q.kode]).length;
-    return h("details", {},
-      h("summary", {}, h("span", {}, h("span", { class: "block", text: z.nama }), h("span", { class: "block text-sm font-normal text-muted-foreground-1", text: `${z.direktorat}, fokus ${z.fokus}; ${terisi} dari ${z.tanya.length + 1} pertanyaan terjawab` })), icon("chevron-down", "fold-chevron")),
-      h("div", { class: "fold-body space-y-6" },
-        h("div", {}, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Kegiatan, talenta, dasar, dan kebutuhan" }), tanya),
-        h("div", { class: "space-y-3" }, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Indikator kesiapan teknis (TRL)" }), trl),
-        h("div", { class: "space-y-3" }, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Indikator kesiapan inovasi (IRL)" }), irl),
-        h("div", {}, h("h3", { class: "text-sm font-semibold text-muted-foreground-1", text: "Dokumen gate" }), dokumen)));
-  });
-  const p = ins.profil_inovasi;
-  const profil = p ? h("details", {},
-    h("summary", {}, h("span", {}, h("span", { class: "block", text: "Profil kesiapan inovasi" }),
-      h("span", { class: "block text-sm font-normal text-muted-foreground-1", text: `${p.dimensi.filter((d) => cap[d.kode]).length} dari ${p.dimensi.length} dimensi terisi` })), icon("chevron-down", "fold-chevron")),
-    h("div", { class: "fold-body" }, h("ul", { class: "divide-y divide-line-2" }, p.dimensi.map((d) => {
-      const x = d.pilihan.find((o) => o.capaian === cap[d.kode]);
-      return h("li", { class: "flex flex-wrap items-start justify-between gap-3 py-2.5" },
-        h("span", { class: "min-w-0 text-sm" }, h("span", { class: "block font-semibold", text: d.nama }),
-          h("span", { class: "block text-xs text-muted-foreground-1", text: x ? `Tingkat ${x.capaian}: ${x.teks}` : "Belum dipilih" })),
-        tautan(bukti[d.kode]));
-    })))) : null;
+// Isian TRL-meter dan IRL-meter per tingkat, beserta rata-rata dan tautan bukti tingkat itu.
+function isianIndikator(ins, a) {
+  const bukti = a.bukti || {}, cap = a.capaian || {};
+  const tingkat = (jenis, x) => {
+    const umum = tabelIndikator("Indikator teknologi dan produk", x.umum, cap);
+    const padanan = tabelIndikator("Padanan layanan dan sosial humaniora", x.padanan, cap);
+    const rata = a.hasil ? a.hasil[`rata_${jenis}`][x.tingkat] : null;
+    const label = jenis.toUpperCase();
+    return h("div", { class: "rounded-2xl border border-line-2 p-4" },
+      h("div", { class: "flex flex-wrap items-center justify-between gap-2" },
+        h("h4", { class: "font-semibold", text: `${label} ${x.tingkat}. ${x.nama}${x.nama_en ? ` (${x.nama_en})` : ""}` }),
+        h("div", { class: "flex items-center gap-3" },
+          rata != null ? h("span", { class: "text-sm text-muted-foreground-1", text: `rata-rata ${Math.round(rata)} persen` }) : null,
+          tautan(bukti[`${jenis}.${x.tingkat}`]))),
+      umum || padanan ? [umum, padanan] : h("p", { class: "mt-2 text-sm text-muted-foreground-1", text: "Indikator belum diisi." }));
+  };
+  const terisi = (xs) => xs.filter((x) => [...x.umum, ...x.padanan].some((b) => cap[b.kode] != null)).length;
+  const bagian = (judul, jenis, xs) => h("details", {},
+    h("summary", {}, h("span", {}, h("span", { class: "block", text: judul }),
+      h("span", { class: "block text-sm font-normal text-muted-foreground-1", text: `${terisi(xs)} dari ${xs.length} tingkat berisi` })), icon("chevron-down", "fold-chevron")),
+    h("div", { class: "fold-body space-y-3" }, xs.map((x) => tingkat(jenis, x))));
   return h("section", { "aria-labelledby": "h-isian", class: "pt-4" },
-    h("h2", { id: "h-isian", class: "mb-3 font-display text-xl font-semibold tracking-tight", text: "Isian per zona" }),
-    h("div", { class: "fold" }, zona, profil));
+    h("h2", { id: "h-isian", class: "mb-3 font-display text-xl font-semibold tracking-tight", text: "Isian TRL-meter dan IRL-meter" }),
+    h("div", { class: "fold" }, bagian("TRL-meter", "trl", ins.trl), bagian("IRL-meter", "irl", ins.irl)));
+}
+
+// Penetapan ACC: TRL dan IRL terverifikasi (bawaan: isian Pusat Riset), catatan pemeriksaan, pertimbangan empat
+// dimensi, dan satu tingkat CRL. Menyimpan ulang menimpa penetapan sebelumnya.
+function formPenetapan(ins, a) {
+  const p = a.penetapan || {}, hs = a.hasil || {};
+  const area = (v) => { const t = h("textarea", { class: "input min-h-20", rows: "3" }); t.value = v || ""; return t; };
+  const tingkat = (v) => select([...Array(10).keys()].map((n) => [String(n), String(n)]), String(v ?? 0));
+  const trl = tingkat(p.trl ?? hs.trl), irl = tingkat(p.irl ?? hs.irl);
+  const catatan = area(p.catatan);
+  const dimensi = Object.fromEntries(ins.dimensi.map((d) => [d.kode, area((p.dimensi || {})[d.kode])]));
+  const crl = select([["", "Belum ditetapkan"], ...ins.crl.map((c) => [String(c.tingkat), `${c.kode}. ${c.arti} (${c.acuan})`])], p.kode_crl ? String(p.crl) : "");
+  const err = h("div", { role: "alert", class: "alert alert-error hidden" });
+  const btn = h("button", { type: "submit", class: `${BTN_PRIMARY} w-full`, text: "Simpan penetapan" });
+  const form = h("form", { class: `${CARD} space-y-4 p-5`, novalidate: true },
+    err,
+    h("div", { class: "grid grid-cols-2 gap-3" },
+      field("p-trl", "TRL terverifikasi", trl, `Diisi Pusat Riset: ${hs.trl ?? 0}`),
+      field("p-irl", "IRL terverifikasi", irl, `Diisi Pusat Riset: ${hs.irl ?? 0}`)),
+    field("p-catatan", "Catatan pemeriksaan TRL dan IRL", catatan),
+    h("fieldset", { class: "space-y-4" },
+      h("legend", { class: "text-sm font-semibold", text: "Pertimbangan empat dimensi" }),
+      ins.dimensi.map((d) => field(`p-dim-${d.kode}`, d.nama, dimensi[d.kode], `${d.arti} Sumber: ${/^[A-Z][a-z]/.test(d.sumber) ? d.sumber[0].toLowerCase() + d.sumber.slice(1) : d.sumber}.`))),
+    field("p-crl", "Tingkat CRL", crl, "Ditetapkan secara menyeluruh dengan empat dimensi sebagai pertimbangan."),
+    p.ditetapkan_at ? h("p", { class: "text-xs text-muted-foreground-1", text: `Terakhir ditetapkan oleh ${p.nama_penetap}, ${formatDateTime(p.ditetapkan_at)}.` }) : null,
+    btn);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError(err, "");
+    if (crl.value === "") {
+      showFormError(err, "Pilih tingkat CRL yang ditetapkan.");
+      crl.focus();
+      return;
+    }
+    setBusy(btn, true, "Menyimpan...");
+    try {
+      await api.request("PUT", `/admin/crl/${encodeURIComponent(a.id)}/penetapan`, {
+        trl: Number(trl.value), irl: Number(irl.value), crl: Number(crl.value), catatan: catatan.value.trim(),
+        dimensi: Object.fromEntries(Object.entries(dimensi).map(([k, el]) => [k, el.value.trim()])),
+      });
+      toast("Penetapan tersimpan.");
+      await load();
+    } catch (ex) {
+      showFormError(err, ex.message);
+      setBusy(btn, false);
+    }
+  });
+  return form;
 }
 
 function formMasukan(a) {
   const m = a.masukan || {};
   const area = (v) => { const t = h("textarea", { class: "input min-h-20", rows: "3" }); t.value = v || ""; return t; };
   const f = { kekuatan: area(m.kekuatan), langkah: area(m.langkah), skema: area(m.skema), mitra: area(m.mitra), direktorat: area(m.direktorat), catatan: area(m.catatan) };
-  if (!m.skema && a.hasil && a.hasil.kekurangan) f.skema.placeholder = `Mis. ${a.hasil.kekurangan.skema.join(", ")}`;
   const kematangan = select([["", "Belum ditetapkan"], ["Mapan", "Mapan"], ["Berkembang", "Berkembang"], ["Rintisan", "Rintisan"]], m.kematangan || "");
   const err = h("div", { role: "alert", class: "alert alert-error hidden" });
   const btn = h("button", { type: "submit", class: `${BTN_PRIMARY} w-full`, text: "Simpan masukan" });
